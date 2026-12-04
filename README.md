@@ -1,104 +1,234 @@
 # Arsipal
 
-Arsip surat PDF dengan pencarian metadata, dashboard, dan riwayat login.
-Dibangun dengan Django dan SQLite; bisa dijalankan lewat Docker.
+**Buku agenda surat digital untuk kantor kecamatan.** Unggah surat PDF, biarkan
+Arsipal membaca nomor, sifat, perihal, dan tanggalnya, lalu temukan kembali surat
+mana pun, bahkan dari kata di dalam isinya.
 
-![Django 5.1.2](https://img.shields.io/badge/Django-5.1.2-092E20?logo=django&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+[![CI](https://github.com/naufalizzuddin/arsipal/actions/workflows/ci.yml/badge.svg)](https://github.com/naufalizzuddin/arsipal/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Django 5.2 LTS](https://img.shields.io/badge/Django-5.2_LTS-092E20?logo=django&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-## ✨ Yang bisa dilakukan
+![Dashboard Arsipal](docs/screenshots/02-dashboard.png)
 
-- Simpan, ubah, hapus, dan unduh surat PDF.
-- Cari surat berdasarkan nomor, perihal, sifat, atau tanggal.
-- Lengkapi metadata: tanggal surat, nomor, sifat, klasifikasi, dan perihal.
-- Lihat jumlah arsip, kategori sifat surat, grafik bulanan, dan riwayat login.
+## Latar belakang
 
-Nomor, sifat, dan perihal dicoba dibaca dari teks PDF saat kolomnya kosong.
-Periksa kembali hasilnya. **PDF scan tanpa teks belum didukung OCR.**
+Arsipal dibuat untuk pengarsipan surat di Kecamatan Banyumanik, Semarang. Sebelumnya
+surat dinas dicatat manual dan dicari dengan membuka map satu per satu. Tantangannya:
 
-## 🚀 Menjalankan
+- Petugas harus mengetik ulang nomor, sifat, dan perihal yang **sudah tertulis di surat**.
+- Mencari surat lama butuh ingatan nomor yang tepat.
+- Tidak ada catatan siapa mengubah atau menghapus dokumen.
 
-Siapkan Docker Desktop dengan Linux containers. Dari folder proyek:
+Arsipal menjawab ketiganya: metadata dibaca otomatis dari PDF, pencarian menjangkau isi
+surat, dan setiap tindakan tercatat di log audit.
 
-```powershell
+## Fitur
+
+| | |
+| --- | --- |
+| **Metadata otomatis** | Saat PDF dipilih, nomor, sifat, perihal, kode klasifikasi, dan tanggal surat langsung terisi di formulir. Petugas tinggal memeriksa. |
+| **Cari sampai ke isi surat** | Satu kotak pencarian untuk nomor, perihal, klasifikasi, sifat, *dan* teks PDF, lengkap dengan cuplikan dan sorotan kata. |
+| **Filter & urutan** | Sifat surat, rentang tanggal (inklusif), enam pilihan urutan, dan paginasi. |
+| **Ekspor** | Excel (`.xlsx`) atau CSV sesuai filter aktif, aman dari *formula injection*. |
+| **Pratinjau PDF** | Buka surat di jendela pratinjau tanpa meninggalkan daftar. |
+| **Sampah & pemulihan** | Hapus bersifat *soft delete*; hanya admin yang bisa menghapus permanen. |
+| **Jejak audit** | Log aktivitas (unggah, ubah, hapus, pulihkan) dan riwayat masuk lengkap dengan IP dan perangkat. |
+| **Dashboard** | Ringkasan harian/bulanan, grafik surat per bulan, dan proporsi sifat surat. |
+| **Mode terang & gelap** | Mengikuti sistem, bisa diganti manual, tanpa kedip saat memuat. |
+| **Responsif** | Tabel berubah menjadi kartu di layar ponsel. |
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/01-login.png" alt="Halaman masuk"></td>
+    <td><img src="docs/screenshots/03-dokumen.png" alt="Pencarian isi dokumen dengan sorotan"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/06-aktivitas.png" alt="Log aktivitas sebagai jejak audit"></td>
+    <td><img src="docs/screenshots/04-dashboard-gelap.png" alt="Dashboard mode gelap"></td>
+  </tr>
+</table>
+
+![Tampilan ponsel, terang dan gelap](docs/screenshots/05-ponsel.png)
+
+## Keputusan teknis
+
+**Desain "kertas & tinta".** Identitas visual diambil dari dunia kearsipan: latar kertas,
+tinta biru, garis ganda kop surat di setiap judul halaman, tabel bernomor seperti buku
+agenda, dan kartu statistik berbentuk map bertab. Aksen merahnya senada dengan fasad
+kantor kecamatan. Semua warna berupa token CSS, sehingga mode gelap cukup mengganti token.
+
+**Tanpa framework frontend.** Versi sebelumnya memuat Tailwind Play CDN (kompilasi CSS di
+browser), SweetAlert2, dan Chart.js, total sekitar **670 KB JavaScript** di setiap halaman.
+Kini seluruh antarmuka memakai satu file CSS (**~10 KB gzip**) dan satu file JS (**~5 KB gzip**).
+Dialog memakai `<dialog>` bawaan browser, menu memakai `<details>`, dan grafik digambar
+dengan elemen HTML biasa (bisa diakses keyboard, ada tabel untuk pembaca layar).
+Huruf Roboto dimuat dari Google Fonts; jika jaringan kantor offline, tampilan otomatis
+memakai huruf sistem tanpa merusak tata letak.
+
+| | Sebelum | Sesudah |
+| --- | --- | --- |
+| JavaScript per halaman | ~670 KB (3 library) | ~14 KB (tanpa library) |
+| Gambar latar login | 1,1 MB | 159 KB |
+| Query dashboard | 8 × `len(queryset)` (memuat semua baris ke memori) | 6 query ringan, jumlahnya tetap berapa pun banyak dokumen |
+| Aset statis | tanpa cache | nama ber-hash, gzip, cache 10 tahun (WhiteNoise) |
+
+**Ekstraksi metadata** ([`arsip_database/pdf.py`](arsip_database/pdf.py)) membaca baris
+`Nomor :`, `Sifat :`, `Perihal :`/`Hal :` dengan regex, mencocokkan sifat dengan daftar
+baku (urutan diperhatikan agar "Amat Rahasia" tidak terbaca "Rahasia"), mengambil kode
+klasifikasi dari awal nomor, dan mengenali tanggal berformat Indonesia ("12 Maret 2026").
+Hasilnya selalu berupa saran: isian manual tidak pernah ditimpa.
+
+**SQLite dengan WAL** (`journal_mode=WAL`, transaksi `IMMEDIATE`) agar pembacaan tidak
+terblokir saat ada unggahan. Pilihan yang sesuai untuk satu kantor dengan beberapa petugas.
+
+**Keamanan.** Semua halaman wajib login (`LoginRequiredMiddleware` bawaan Django 5.1+),
+login dikunci sementara setelah 5 kali gagal, logout hanya lewat POST, file divalidasi dari
+*magic bytes* `%PDF-` (bukan sekadar ekstensi) dan ukurannya dibatasi, unduhan lewat view
+yang memeriksa sesi, sorotan pencarian di-*escape* (diuji terhadap XSS), dan container
+berjalan sebagai user non-root.
+
+## Menjalankan dengan Docker
+
+Butuh Docker Desktop (Linux containers). Dari folder proyek:
+
+```bash
 docker compose up -d --build
-docker compose ps
 ```
 
-Startup menjalankan migrasi dan collectstatic secara otomatis. Setelah `web`
-healthy, buat akun pertama:
-
-```powershell
+```bash
 docker compose exec web python manage.py createsuperuser
 ```
 
-Buka **[localhost:8001/login/](http://localhost:8001/login/)**.
-Tidak ada akun bawaan. Setelah login, tambahkan PDF, periksa metadata, lalu simpan.
+Buka **http://localhost:8001**. Migrasi berjalan otomatis saat container start.
 
-> Pengaturan bawaan ditujukan untuk penggunaan lokal. Database dan dokumen lama
-> tidak otomatis diimpor ke volume Docker.
+### Coba dengan data contoh
 
-## 🔧 Panduan tambahan
+Isi 72 surat contoh (PDF asli berisi teks, ditandai sebagai contoh) beserta akun demo:
 
-<details>
-<summary>Konfigurasi port dan environment</summary>
-
-Jika ingin mengatur konfigurasi, siapkan `.env` sebelum startup:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```bash
+docker compose exec web python manage.py seed_demo --password demo12345
 ```
 
-| Variabel | Kegunaan |
-| --- | --- |
-| `WEB_PORT` | Port browser; bawaan `8001`, terikat ke loopback |
-| `DJANGO_SECRET_KEY` | Secret Django; ganti placeholder contoh |
-| `DJANGO_DEBUG` | Mode debug; bawaan Compose `false` |
-| `DJANGO_ALLOWED_HOSTS` | Host yang diizinkan mengakses aplikasi |
+Untuk demo publik, set `ARSIPAL_DEMO_MODE=true` dan `ARSIPAL_DEMO_PASSWORD` di `.env`.
+Data contoh dibuat otomatis saat start dan akun demo tampil di halaman login.
+`seed_demo --reset` hanya menghapus dokumen milik akun demo; data asli tidak tersentuh.
 
-Di Docker, database berada di `/app/data/db.sqlite3` dan PDF di `/app/dokumen`.
-Lokasinya diatur melalui `DATABASE_PATH` dan `MEDIA_ROOT` pada Compose.
+<details>
+<summary>Konfigurasi environment</summary>
+
+Salin `.env.example` menjadi `.env`, lalu sesuaikan.
+
+| Variabel | Kegunaan | Bawaan |
+| --- | --- | --- |
+| `WEB_PORT` | Port di komputer host (terikat ke 127.0.0.1) | `8001` |
+| `DJANGO_SECRET_KEY` | Secret Django; **wajib diganti** | contoh |
+| `DJANGO_ALLOWED_HOSTS` | Host yang diizinkan | `localhost,127.0.0.1,web` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Origin HTTPS, mis. `https://arsip.contoh.go.id` | kosong |
+| `DJANGO_SECURE_COOKIES` | `true` jika dilayani lewat HTTPS | `false` |
+| `ARSIPAL_INSTANSI` | Nama instansi di antarmuka | `Kecamatan Banyumanik` |
+| `ARSIPAL_MAX_UPLOAD_MB` | Batas ukuran PDF | `20` |
+| `ARSIPAL_DEMO_MODE` / `_USERNAME` / `_PASSWORD` | Mode demo publik | nonaktif |
+
+Database berada di volume `sqlite_data`, PDF di volume `document_data`. Keduanya bertahan
+saat stop, rebuild, dan `docker compose down`. **`docker compose down -v` menghapus keduanya.**
+Cadangkan database dan folder dokumen sebagai satu kesatuan.
 
 </details>
 
 <details>
-<summary>Stop, rebuild, dan penyimpanan data</summary>
+<summary>Menjalankan tanpa Docker</summary>
 
-| Kebutuhan | Perintah |
-| --- | --- |
-| Menyalakan kembali | `docker compose up -d` |
-| Menghentikan | `docker compose stop` |
-| Menerapkan perubahan kode/dependensi | `docker compose up -d --build` |
-| Membaca log | `docker compose logs --tail=100 web` |
+```bash
+python -m venv .venv
+```
 
-Volume `sqlite_data` menyimpan database, sedangkan `document_data` menyimpan PDF.
-Stop, rebuild, dan `docker compose down` mempertahankannya.
-**`docker compose down -v` menghapus keduanya.**
+```bash
+.venv\Scripts\activate
+```
 
-Cadangkan database dan dokumen sebagai satu kesatuan. Jika berpindah dari instalasi
-lama, cadangkan `db.sqlite3` dan folder `dokumen` sebelum memindahkannya secara sengaja.
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+python manage.py migrate
+```
+
+```bash
+python manage.py seed_demo --password demo12345
+```
+
+```bash
+python manage.py runserver
+```
+
+Di macOS/Linux, aktifkan venv dengan `source .venv/bin/activate`.
 
 </details>
 
 <details>
-<summary>Struktur kode dan pemeriksaan</summary>
+<summary>Memperbarui dari versi sebelumnya</summary>
+
+Migrasi `0002` menambahkan kolom baru (teks isi, pengunggah, sampah) tanpa mengubah data
+lama. Setelah memperbarui, isi teks pencarian untuk dokumen lama:
+
+```bash
+docker compose exec web python manage.py ekstrak_teks
+```
+
+File lama tetap di lokasinya; unggahan baru disimpan per tahun/bulan (`arsip/2026/12/`).
+
+</details>
+
+## Struktur kode
 
 | Lokasi | Isi |
 | --- | --- |
-| `arsip/` | Settings dan URL utama Django |
-| `arsip_database/` | Model arsip, riwayat login, migrasi, dan test |
-| `arsip_ui/` | Halaman, formulir, template, dan aset |
-| `docker/` | Entrypoint container |
+| [`arsip/`](arsip/) | Settings dan URL utama |
+| [`arsip_database/models.py`](arsip_database/models.py) | `Arsip` (dengan *soft delete*), `Aktivitas`, `LoginHistory` |
+| [`arsip_database/pdf.py`](arsip_database/pdf.py) | Pembacaan teks & metadata PDF |
+| [`arsip_database/demo.py`](arsip_database/demo.py) | Pembuat PDF surat contoh (tanpa dependensi tambahan) |
+| [`arsip_database/management/commands/`](arsip_database/management/commands/) | `seed_demo`, `ekstrak_teks` |
+| [`arsip_ui/views.py`](arsip_ui/views.py) | Dashboard, pencarian, ekspor, CRUD, sampah, audit |
+| [`arsip_ui/static/arsip_ui/`](arsip_ui/static/arsip_ui/) | Design system CSS dan JS tanpa library |
+| [`docker/`](docker/) | Entrypoint container |
 
-```powershell
-docker compose exec web python manage.py check
-docker compose exec web python manage.py test arsip_database
+## Pengujian
+
+37 test mencakup ekstraksi metadata, pencarian (termasuk XSS dan parameter rusak),
+rentang tanggal, ekspor, unggah/ubah/ganti file, sampah, hak akses admin, penguncian login,
+dan jumlah query dashboard. CI menjalankan `ruff`, `check`, pemeriksaan migrasi, test, lalu
+build dan *smoke test* image Docker.
+
+```bash
+python manage.py test
 ```
 
-Test mencakup login, dashboard, riwayat login, metadata, dan unduh PDF dari lokasi
-media terpisah. Healthcheck memeriksa halaman login. Jika startup gagal, periksa
-log migrasi. Gunicorn memakai satu worker dan dua thread untuk penggunaan SQLite
-lokal; Django tetap pada versi 5.1.2.
+```bash
+ruff check .
+```
+
+## Rencana berikutnya
+
+- OCR untuk PDF hasil scan (mis. `ocrmypdf` + Tesseract) agar ikut terbaca dan tercari.
+- Pencarian teks penuh berperingkat dengan SQLite FTS5.
+- Disposisi surat dan pengingat tindak lanjut.
+
+---
+
+<details>
+<summary><b>English summary</b></summary>
+
+Arsipal is a digital letter registry built for a sub-district office in Semarang,
+Indonesia. Staff upload PDF letters; the app extracts the letter number, classification,
+confidentiality level, subject, and date from the PDF text, and makes every document
+searchable down to its content, with highlighted snippets.
+
+Highlights: Django 5.2 LTS, SQLite in WAL mode, a hand-written "paper & ink" design system
+with light/dark themes and no frontend libraries (~670 KB of JS replaced by ~14 KB),
+server-side Excel/CSV export, soft delete with admin-only purge, a full audit log, login
+throttling, 37 tests, and a CI pipeline with a Docker smoke test.
 
 </details>

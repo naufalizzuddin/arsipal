@@ -1,0 +1,42 @@
+{% extends "arsip_ui/layout.html" %}
+{% load arsipal humanize %}
+
+{% block title %}Riwayat masuk{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <span class="kicker">Keamanan akun</span>
+    <h1>Riwayat masuk</h1>
+    <p>{% if user.is_staff %}Seluruh login pengguna ke Arsipal.{% else %}Riwayat login akun Anda. Admin dapat melihat seluruh pengguna.{% endif %}</p>
+  </div>
+</div>
+
+<section class="card">
+  {% if riwayat %}
+    <div class="table-wrap">
+      <table class="table table-responsive">
+        <thead><tr><th scope="col">Pengguna</th><th scope="col">Waktu</th><th scope="col">Alamat IP</th><th scope="col">Perangkat</th></tr></thead>
+        <tbody>
+          {% for r in riwayat %}
+            <tr>
+              <td class="cell-main">
+                <span style="display:flex;gap:10px;align-items:center">
+                  <span class="avatar avatar-sm" aria-hidden="true">{{ r.user|inisial }}</span>
+                  <span><strong>{{ r.user|nama_tampil }}</strong><span class="muted small" style="display:block">@{{ r.user.get_username }}</span></span>
+                </span>
+              </td>
+              <td data-label="Waktu"><span class="nowrap">{{ r.login_time|date:"j M Y, H.i" }}</span><div class="muted small">{{ r.login_time|naturaltime }}</div></td>
+              <td data-label="Alamat IP"><span class="mono">{{ r.ip_address|default:"—" }}</span></td>
+              <td data-label="Perangkat">{% if r.user_agent %}<span title="{{ r.user_agent }}">{{ r.user_agent|perangkat }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if is_paginated %}<div class="table-footer"><span>{{ paginator.count }} catatan</span>{% include "arsip_ui/partials/pagination.html" %}</div>{% endif %}
+  {% else %}
+    <div class="empty"><div class="empty-icon">{% icon "history" %}</div><h3>Belum ada riwayat</h3></div>
+  {% endif %}
+</section>
+{% endblock %}

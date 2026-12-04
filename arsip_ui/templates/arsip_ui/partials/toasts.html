@@ -1,0 +1,10 @@
+{% load arsipal %}
+<div class="toast-stack" id="toasts" aria-live="polite">
+  {% for message in messages %}
+    <div class="toast toast-{{ message.tags|default:'info' }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">
+      {% if message.tags == "success" %}{% icon "check" %}{% elif message.tags == "error" %}{% icon "alert" %}{% elif message.tags == "warning" %}{% icon "warning" %}{% else %}{% icon "info" %}{% endif %}
+      <p>{{ message }}</p>
+      <button type="button" data-dismiss-toast aria-label="Tutup notifikasi">{% icon "x" "icon-sm" %}</button>
+    </div>
+  {% endfor %}
+</div>

@@ -1,0 +1,137 @@
+{% extends "arsip_ui/layout.html" %}
+{% load arsipal humanize %}
+
+{% block title %}Dokumen{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <span class="kicker">Buku agenda surat</span>
+    <h1>Dokumen</h1>
+    <p>
+      {% if ada_filter %}{{ paginator.count|intcomma }} hasil dari {{ total_aktif|intcomma }} dokumen
+      {% else %}{{ total_aktif|intcomma }} dokumen tersimpan{% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    <details class="menu" data-menu>
+      <summary class="btn btn-secondary">{% icon "download" %}Ekspor{% icon "chevron-down" "icon-sm" %}</summary>
+      <div class="menu-panel" role="menu">
+        <a class="menu-item" role="menuitem" href="{% url 'ekspor_dokumen' %}?{% if query_tanpa_halaman %}{{ query_tanpa_halaman }}&amp;{% endif %}format=xlsx">{% icon "sheet" %}<span>Excel (.xlsx)<small>{% if ada_filter %}Sesuai filter aktif{% else %}Semua dokumen{% endif %}</small></span></a>
+        <a class="menu-item" role="menuitem" href="{% url 'ekspor_dokumen' %}?{% if query_tanpa_halaman %}{{ query_tanpa_halaman }}&amp;{% endif %}format=csv">{% icon "file" %}<span>CSV<small>Untuk diolah di aplikasi lain</small></span></a>
+      </div>
+    </details>
+    <a class="btn btn-accent" href="{% url 'tambah_dokumen' %}">{% icon "plus" %}Tambah dokumen</a>
+  </div>
+</div>
+
+<form class="card filter-bar" method="get" role="search" aria-label="Filter dokumen" style="margin-bottom:20px">
+  <div class="field filter-search">
+    <label class="label" for="id_q">Cari</label>
+    <div class="input-icon">
+      {% icon "search" %}
+      <input class="input" type="search" name="q" id="id_q" value="{{ filter_form.q.value|default:'' }}" placeholder="Nomor, perihal, klasifikasi, atau isi surat…" autocomplete="off" data-search>
+      <span class="kbd" aria-hidden="true">/</span>
+    </div>
+  </div>
+  <div class="field">
+    <label class="label" for="id_sifat">Sifat</label>
+    <select class="select" name="sifat" id="id_sifat" data-autosubmit>
+      {% for value, label in filter_form.fields.sifat.choices %}
+        <option value="{{ value }}" {% if filter_form.sifat.value == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label class="label" for="id_dari">Tanggal surat dari</label>
+    <input class="input" type="date" name="dari" id="id_dari" value="{{ filter_form.dari.value|default:'' }}">
+  </div>
+  <div class="field">
+    <label class="label" for="id_sampai">Sampai</label>
+    <input class="input" type="date" name="sampai" id="id_sampai" value="{{ filter_form.sampai.value|default:'' }}">
+  </div>
+  <div class="field">
+    <label class="label" for="id_urut">Urutkan</label>
+    <select class="select" name="urut" id="id_urut" data-autosubmit>
+      {% for value, label in filter_form.fields.urut.choices %}
+        <option value="{{ value }}" {% if filter_form.urut.value == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="filter-actions">
+    <button class="btn btn-primary" type="submit">{% icon "search" "icon-sm" %}Terapkan</button>
+    {% if ada_filter %}<a class="btn btn-ghost" href="{% url 'daftar_dokumen' %}" title="Hapus semua filter">{% icon "filter-x" "icon-sm" %}Reset</a>{% endif %}
+  </div>
+</form>
+
+<section class="card" aria-label="Daftar dokumen">
+  {% if dokumen %}
+    <div class="table-wrap">
+      <table class="table table-responsive" style="--mulai: {{ page_obj.start_index|add:'-1' }}">
+        <thead>
+          <tr>
+            <th scope="col" class="col-no">No.</th>
+            <th scope="col">Dokumen</th>
+            <th scope="col">Nomor</th>
+            <th scope="col">Sifat</th>
+            <th scope="col">Tanggal surat</th>
+            <th scope="col">Diunggah</th>
+            <th scope="col" class="col-actions"><span class="sr-only">Aksi</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in dokumen %}
+            <tr>
+              <td class="col-no" aria-hidden="true"></td>
+              <td class="cell-main">
+                <a class="doc-title" href="{% url 'file_dokumen' d.pk %}" data-preview data-title="{{ d.perihal|default:d.nama_file }}">{{ d.perihal|default:d.nama_file|sorot:istilah }}</a>
+                <div class="doc-sub">
+                  {% if d.klasifikasi %}<span class="chip" title="Kode klasifikasi">{{ d.klasifikasi|sorot:istilah }}</span>{% endif %}
+                  <span class="truncate" style="max-width:280px">{{ d.nama_file }}</span>
+                </div>
+                {% if d.cuplikan %}
+                  <p class="snippet">{% icon "search" "icon-sm" %}<span>{{ d.cuplikan|sorot:istilah }}</span></p>
+                {% endif %}
+              </td>
+              <td data-label="Nomor"><span class="doc-nomor">{{ d.nomor|default:"—"|sorot:istilah }}</span></td>
+              <td data-label="Sifat">{% if d.sifat %}<span class="badge {{ d.sifat|sifat_kelas }}">{{ d.sifat }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td data-label="Tanggal surat" class="nowrap tabular">{{ d.tanggal_surat|date:"j M Y" }}</td>
+              <td data-label="Diunggah">
+                <span class="nowrap" title="{{ d.tanggal_input|date:'j F Y, H.i' }}">{{ d.tanggal_input|date:"j M Y" }}</span>
+                <div class="muted small">{{ d.diunggah_oleh|nama_tampil }}</div>
+              </td>
+              <td class="col-actions">
+                <div class="row-actions">
+                  <a class="btn btn-ghost btn-icon btn-sm" href="{% url 'file_dokumen' d.pk %}" data-preview data-title="{{ d.perihal|default:d.nama_file }}" aria-label="Pratinjau {{ d.perihal|default:d.nama_file }}" title="Pratinjau">{% icon "eye" %}</a>
+                  <a class="btn btn-ghost btn-icon btn-sm" href="{% url 'file_dokumen' d.pk %}?unduh=1" aria-label="Unduh {{ d.nama_file }}" title="Unduh">{% icon "download" %}</a>
+                  <a class="btn btn-ghost btn-icon btn-sm" href="{% url 'ubah_dokumen' d.pk %}" aria-label="Ubah {{ d.perihal|default:d.nama_file }}" title="Ubah">{% icon "edit" %}</a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-footer">
+      <span>Menampilkan {{ page_obj.start_index }}–{{ page_obj.end_index }} dari {{ paginator.count|intcomma }}</span>
+      {% include "arsip_ui/partials/pagination.html" %}
+    </div>
+  {% elif ada_filter %}
+    <div class="empty">
+      <div class="empty-icon">{% icon "search" %}</div>
+      <h3>Tidak ada dokumen yang cocok</h3>
+      <p>Coba kata kunci lain atau longgarkan filter tanggal dan sifat.</p>
+      <a class="btn btn-secondary" href="{% url 'daftar_dokumen' %}">{% icon "filter-x" "icon-sm" %}Reset filter</a>
+    </div>
+  {% else %}
+    <div class="empty">
+      <div class="empty-icon">{% icon "inbox" %}</div>
+      <h3>Belum ada dokumen</h3>
+      <p>Unggah surat PDF; metadata akan dibaca otomatis.</p>
+      <a class="btn btn-accent" href="{% url 'tambah_dokumen' %}">{% icon "upload" %}Unggah dokumen pertama</a>
+    </div>
+  {% endif %}
+</section>
+
+{% include "arsip_ui/partials/pratinjau.html" %}
+{% endblock %}

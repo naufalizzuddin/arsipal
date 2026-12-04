@@ -1,0 +1,24 @@
+{% load arsipal %}
+{% if is_paginated %}
+<nav class="pagination" aria-label="Navigasi halaman">
+  {% if page_obj.has_previous %}
+    <a href="?{% if query_tanpa_halaman %}{{ query_tanpa_halaman }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Halaman sebelumnya">{% icon "chevron-left" "icon-sm" %}</a>
+  {% else %}
+    <span class="disabled" aria-hidden="true">{% icon "chevron-left" "icon-sm" %}</span>
+  {% endif %}
+  {% for n in page_obj.paginator.get_elided_page_range %}
+    {% if n == page_obj.number %}
+      <span class="current" aria-current="page">{{ n }}</span>
+    {% elif n == page_obj.paginator.ELLIPSIS %}
+      <span>…</span>
+    {% else %}
+      <a href="?{% if query_tanpa_halaman %}{{ query_tanpa_halaman }}&amp;{% endif %}page={{ n }}">{{ n }}</a>
+    {% endif %}
+  {% endfor %}
+  {% if page_obj.has_next %}
+    <a href="?{% if query_tanpa_halaman %}{{ query_tanpa_halaman }}&amp;{% endif %}page={{ page_obj.next_page_number }}" aria-label="Halaman berikutnya">{% icon "chevron-right" "icon-sm" %}</a>
+  {% else %}
+    <span class="disabled" aria-hidden="true">{% icon "chevron-right" "icon-sm" %}</span>
+  {% endif %}
+</nav>
+{% endif %}

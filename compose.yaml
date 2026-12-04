@@ -8,6 +8,13 @@ services:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-arsipal-local-development-only}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,web}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-false}
+      ARSIPAL_INSTANSI: ${ARSIPAL_INSTANSI:-Kecamatan Banyumanik}
+      ARSIPAL_MAX_UPLOAD_MB: ${ARSIPAL_MAX_UPLOAD_MB:-20}
+      ARSIPAL_DEMO_MODE: ${ARSIPAL_DEMO_MODE:-false}
+      ARSIPAL_DEMO_USERNAME: ${ARSIPAL_DEMO_USERNAME:-demo}
+      ARSIPAL_DEMO_PASSWORD: ${ARSIPAL_DEMO_PASSWORD:-}
       DATABASE_PATH: /app/data/db.sqlite3
       MEDIA_ROOT: /app/dokumen
     ports:
@@ -20,7 +27,7 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login/', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/', timeout=3)"
       interval: 10s
       timeout: 5s
       retries: 10

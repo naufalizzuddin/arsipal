@@ -1,0 +1,16 @@
+{% extends "arsip_ui/base.html" %}
+{% load static arsipal %}
+
+{% block title %}{{ judul }}{% endblock %}
+
+{% block body %}
+<main class="error-page">
+  <div>
+    <img src="{% static 'arsip_ui/img/logo.svg' %}" alt="Arsipal" width="48" height="48" style="margin:0 auto 24px">
+    <div class="error-code">{{ status }}</div>
+    <h1>{{ judul }}</h1>
+    <p>{{ pesan }}</p>
+    <a class="btn btn-primary" href="{% url 'dashboard' %}">{% icon "arrow-left" "icon-sm" %}Kembali ke dashboard</a>
+  </div>
+</main>
+{% endblock %}

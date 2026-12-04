@@ -1,0 +1,16 @@
+{% load arsipal %}
+<dialog class="modal" id="konfirmasi" aria-labelledby="konfirmasi-judul">
+  <form method="dialog">
+    <div class="modal-body">
+      <div class="modal-icon" data-konfirmasi-ikon>{% icon "alert" %}</div>
+      <div>
+        <h2 id="konfirmasi-judul" data-konfirmasi-judul>Lanjutkan?</h2>
+        <p data-konfirmasi-pesan></p>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" value="batal">Batal</button>
+      <button class="btn btn-primary" value="ya" data-konfirmasi-ok>Ya, lanjutkan</button>
+    </div>
+  </form>
+</dialog>

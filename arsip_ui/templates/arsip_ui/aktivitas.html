@@ -1,0 +1,18 @@
+{% extends "arsip_ui/layout.html" %}
+
+{% block title %}Log aktivitas{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <span class="kicker">Jejak audit</span>
+    <h1>Log aktivitas</h1>
+    <p>Jejak audit setiap unggah, perubahan, dan penghapusan dokumen.</p>
+  </div>
+</div>
+
+<section class="card">
+  {% include "arsip_ui/partials/aktivitas_list.html" with aktivitas=aktivitas %}
+  {% if is_paginated %}<div class="table-footer"><span>{{ paginator.count }} aktivitas</span>{% include "arsip_ui/partials/pagination.html" %}</div>{% endif %}
+</section>
+{% endblock %}

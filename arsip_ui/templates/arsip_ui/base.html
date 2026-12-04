@@ -1,0 +1,34 @@
+{% load static %}<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Arsipal{% endblock %} · Arsipal</title>
+  <meta name="description" content="Arsipal — arsip surat digital {{ INSTANSI }}: unggah PDF, metadata otomatis, pencarian isi dokumen, dan jejak audit.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#18202d">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400..700;1,400..700&family=Roboto+Mono:wght@400..700&display=swap">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("theme"); } catch (e) {}
+      if (t !== "dark" && t !== "light") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="icon" href="{% static 'arsip_ui/img/logo.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'arsip_ui/css/app.css' %}">
+  <script src="{% static 'arsip_ui/js/app.js' %}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% include "arsip_ui/partials/icons.html" %}
+  {% block body %}{% endblock %}
+  {% include "arsip_ui/partials/toasts.html" %}
+  {% include "arsip_ui/partials/konfirmasi.html" %}
+</body>
+</html>

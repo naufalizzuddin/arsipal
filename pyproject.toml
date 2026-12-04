@@ -1,0 +1,26 @@
+[project]
+name = "arsipal"
+version = "2.0.0"
+description = "Arsip surat PDF dengan metadata otomatis, pencarian isi, dan jejak audit."
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "S", "SIM"]
+ignore = [
+    "S101",  # assert di tes
+    "S105",  # string sandi contoh di tes/demo
+    "S106",
+    "S311",  # random untuk data demo, bukan kriptografi
+    "S308",  # mark_safe dipakai setelah escape eksplisit
+    "S603",  # subprocess di entrypoint dengan argumen tetap
+    "S606",  # os.execvp di entrypoint
+    "DJ001",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"arsip/settings.py" = ["E501"]

@@ -1,175 +1,141 @@
 {% extends "arsip_ui/layout.html" %}
+{% load arsipal humanize %}
 
-{% load static %}
-{% block title %}
-    Dashboard
-{% endblock  %}
+{% block title %}Dashboard{% endblock %}
 
 {% block content %}
-    <section class="px-3 overflow-y-auto mt-[65px]">
-        <div class="flex gap-8 my-6 justify-self-center">
-            <a href="{% url 'daftar_dokumen' %}">
-            <div class="w-[280px] h-[125px] bg-red-400 dark:bg-red-600 relative text-sm font-bold text-white rounded-lg shadow-lg">
-                <div class="absolute top-3 left-4">
-                    <p class="mb-3">TERUNGGAH HARI INI</p>
-                    <span class="text-5xl">{{ arsip_data.jumlah_hari_ini }}</span>
-                </div>
-                <img src="{% static 'arsip_ui/img/upload-file.svg' %}" alt="recently-uploaded" class="size-[90px] absolute right-3 bottom-2">
-            </div>
-            </a>
-            <a href="{% url 'daftar_dokumen' %}">
-            <div class="w-[280px] h-[125px] bg-green-400 dark:bg-green-600 relative text-sm font-bold text-white rounded-lg shadow-lg">
-                <div class="absolute top-3 left-4">
-                    <p class="mb-3">TOTAL DOKUMEN</p>
-                    <span class="text-5xl">{{ arsip_data.jumlah_dokumen }}</span>
-                </div>
-                <img src="{% static 'arsip_ui/img/docs-icon.svg' %}" alt="total-document" class="size-[80px] absolute right-3 bottom-4">
-            </div>
-            </a>
+<div class="page-header">
+  <div>
+    <span class="kicker">{% now "l, j F Y" %}</span>
+    <h1>{{ sapaan }}, {{ user.first_name|default:user.get_username }}.</h1>
+    <p>Ringkasan arsip surat {{ INSTANSI }}.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{% url 'daftar_dokumen' %}">{% icon "search" %}Cari dokumen</a>
+    <a class="btn btn-accent" href="{% url 'tambah_dokumen' %}">{% icon "upload" %}Unggah dokumen</a>
+  </div>
+</div>
+
+<section class="stat-grid" aria-label="Ringkasan">
+  <a class="card stat is-accent" data-tab="Arsip" href="{% url 'daftar_dokumen' %}">
+    <div class="stat-top"><span class="stat-label">Total dokumen</span><span class="stat-icon">{% icon "files" %}</span></div>
+    <span class="stat-value">{{ ringkasan.total|intcomma }}</span>
+    <span class="stat-note">arsip aktif</span>
+  </a>
+  <a class="card stat" data-tab="Hari ini" href="{% url 'daftar_dokumen' %}?urut=-tanggal_input">
+    <div class="stat-top"><span class="stat-label">Diunggah hari ini</span><span class="stat-icon">{% icon "upload" %}</span></div>
+    <span class="stat-value">{{ ringkasan.hari_ini|intcomma }}</span>
+    <span class="stat-note">{% now "j F Y" %}</span>
+  </a>
+  <div class="card stat" data-tab="Bulan ini">
+    <div class="stat-top"><span class="stat-label">Diunggah bulan ini</span><span class="stat-icon">{% icon "calendar" %}</span></div>
+    <span class="stat-value">{{ ringkasan.bulan_ini|intcomma }}</span>
+    <span class="stat-note">{% now "F Y" %}</span>
+  </div>
+  <a class="card stat" data-tab="Sampah" href="{% url 'sampah' %}">
+    <div class="stat-top"><span class="stat-label">Di sampah</span><span class="stat-icon">{% icon "trash" %}</span></div>
+    <span class="stat-value">{{ ringkasan.sampah|intcomma }}</span>
+    <span class="stat-note">dapat dipulihkan</span>
+  </a>
+</section>
+
+<div class="grid grid-2-1">
+  <section class="card" aria-labelledby="judul-grafik">
+    <div class="card-header">
+      <div>
+        <h2 id="judul-grafik">Surat per bulan</h2>
+        <p>Berdasarkan tanggal surat{% if tahun_aktif %}, tahun <span data-chart-year>{{ tahun_aktif }}</span> · <span data-chart-total></span> dokumen{% endif %}</p>
+      </div>
+      {% if tahun_list %}
+        <label class="sr-only" for="pilih-tahun">Pilih tahun</label>
+        <select class="select" id="pilih-tahun" style="width:auto;height:36px" data-chart-select>
+          {% for t in tahun_list %}<option value="{{ t }}" {% if t == tahun_aktif %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+      {% endif %}
+    </div>
+    <div class="card-body">
+      {% if tahun_list %}
+        <div class="chart" data-chart role="img" aria-label="Grafik batang jumlah surat per bulan">
+          <div class="chart-axis" data-chart-axis></div>
+          <div class="chart-plot">
+            <div data-chart-grid></div>
+            <div class="chart-bars" data-chart-bars></div>
+          </div>
+          <div class="chart-labels" aria-hidden="true">{% for b in grafik.bulan %}<span>{{ b }}</span>{% endfor %}</div>
         </div>
-        <div class="w-full md:w-[650px] m-auto border border-1 p-6 rounded-lg shadow-2xl dark:bg-[#263544] dark:border-gray-500">
-            <select id="tahunSelect" class="p-2 border rounded-lg dark:bg-[#263544] dark:text-white dark:font-bold dark:border-gray-500">
+        <table class="sr-only" data-chart-table><caption>Jumlah surat per bulan</caption><thead><tr><th>Bulan</th><th>Jumlah</th></tr></thead><tbody></tbody></table>
+        {{ grafik|json_script:"grafik-data" }}
+      {% else %}
+        <div class="chart-empty"><div>{% icon "inbox" "icon-lg" %}<p style="margin-top:8px">Belum ada data untuk ditampilkan.</p></div></div>
+      {% endif %}
+    </div>
+  </section>
 
-                {% for arsip in arsip_data.tahun_arsip %}
-                    <option value="{{arsip}}"> {{arsip}} </option>
-                {% endfor %}
-            </select>
-            <canvas id="myChart"></canvas>
-        </div> 
-    </section>
+  <section class="card" aria-labelledby="judul-sifat">
+    <div class="card-header">
+      <div><h2 id="judul-sifat">Sifat surat</h2><p>Proporsi dari {{ ringkasan.total|intcomma }} dokumen</p></div>
+    </div>
+    <div class="card-body">
+      {% if sifat_list %}
+        <div class="bars-list">
+          {% for s in sifat_list %}
+            <a class="bars-row" href="{% url 'daftar_dokumen' %}{% if s.nilai %}?sifat={{ s.nilai|urlencode }}{% endif %}" style="color:inherit;text-decoration:none">
+              <div class="bars-head">
+                <span class="badge {{ s.nilai|sifat_kelas }}">{{ s.label }}</span>
+                <span class="val">{{ s.jumlah|intcomma }}<small>{{ s.persen }}%</small></span>
+              </div>
+              <div class="bars-track"><div class="bars-fill" style="width: {{ s.persen }}%"></div></div>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted">Belum ada dokumen.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
 
-    <script src="{% static 'arsip_ui/scripts/chart.js' %}"></script>
-    <script>
-        const chartData = 
-            {{arsip_data.arsip_dict}}
-        ;
+<div class="grid grid-1-1" style="margin-top:20px">
+  <section class="card" aria-labelledby="judul-terbaru">
+    <div class="card-header">
+      <h2 id="judul-terbaru">Baru diunggah</h2>
+      <a class="btn btn-ghost btn-sm" href="{% url 'daftar_dokumen' %}">Lihat semua {% icon "chevron-right" "icon-sm" %}</a>
+    </div>
+    <div class="card-body">
+      {% if terbaru %}
+        <ul class="list">
+          {% for d in terbaru %}
+            <li class="list-item">
+              <span class="file-icon" aria-hidden="true">PDF</span>
+              <div class="body">
+                <a class="title truncate" href="{% url 'file_dokumen' d.pk %}" data-preview data-title="{{ d.perihal|default:d.nama_file }}">{{ d.perihal|default:d.nama_file }}</a>
+                <div class="meta"><span class="mono">{{ d.nomor|default:"—" }}</span> · {{ d.diunggah_oleh|nama_tampil }} · {{ d.tanggal_input|naturaltime }}</div>
+              </div>
+              {% if d.sifat %}<span class="badge {{ d.sifat|sifat_kelas }}">{{ d.sifat }}</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="empty" style="padding:24px 0">
+          <div class="empty-icon">{% icon "inbox" %}</div>
+          <h3>Belum ada dokumen</h3>
+          <p>Unggah surat PDF pertama Anda.</p>
+          <a class="btn btn-accent" href="{% url 'tambah_dokumen' %}">{% icon "upload" %}Unggah dokumen</a>
+        </div>
+      {% endif %}
+    </div>
+  </section>
 
-        function isDarkMode() {
-            return document.documentElement.classList.contains('dark');
-        }
+  <section class="card" aria-labelledby="judul-aktivitas">
+    <div class="card-header">
+      <h2 id="judul-aktivitas">Aktivitas terbaru</h2>
+      <a class="btn btn-ghost btn-sm" href="{% url 'aktivitas' %}">Semua log {% icon "chevron-right" "icon-sm" %}</a>
+    </div>
+    <div class="card-body" style="padding-left:0;padding-right:0;padding-bottom:6px">
+      {% include "arsip_ui/partials/aktivitas_list.html" with aktivitas=aktivitas %}
+    </div>
+  </section>
+</div>
 
-        function updateChartColors(chart) {
-            const textColor = isDarkMode() ? 'white' : 'black';
-            const borderColor = isDarkMode() ? 'white' : 'rgba(54, 162, 235, 1)';
-            const gridColor = isDarkMode() ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.1)';
-
-            chart.options.plugins.title.color = textColor;
-            chart.options.plugins.legend.labels.color = textColor; 
-            chart.options.scales.x.ticks.color = textColor; 
-            chart.options.scales.y.ticks.color = textColor;
-            chart.options.scales.x.title.color = textColor;
-            chart.options.scales.y.title.color = textColor;
-
-            chart.data.datasets.forEach(dataset => {
-                dataset.borderColor = borderColor;
-            });
-
-            chart.options.scales.x.grid.color = gridColor;
-            chart.options.scales.y.grid.color = gridColor;
-
-            chart.update();
-        }
-        let myChart = null;
-
-        function initChart(tahun) {
-            const ctx = document.getElementById('myChart').getContext('2d');
-            
-            if(myChart) {
-                myChart.destroy();
-            }
-
-            const textColor = isDarkMode() ? 'white' : 'black';
-            const borderColor = isDarkMode() ? 'white' : 'rgba(54, 162, 235, 1)';
-            const gridColor = isDarkMode() ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.1)';
-
-            myChart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 
-                            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'],
-                    datasets: [{
-                        label: `Jumlah Dokumen per Bulan`,
-                        data: chartData[tahun],
-                        backgroundColor: 'rgba(54, 162, 235, 0.5)',
-                        borderColor: borderColor,
-                        borderWidth: 2,
-                        borderRadius: 5
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    plugins: {
-                        title: {
-                            display: true,
-                            text: `Jumlah Dokumen ${tahun}`,
-                            font: { size: 20 },
-                            color: textColor
-                        },
-                        legend: {
-                            position: 'top',
-                            labels: {
-                                color: textColor
-                            }
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            title: { 
-                                display: true, 
-                                text: 'Jumlah Dokumen', 
-                                color: textColor
-                            },
-                            ticks: { color: textColor },
-                            grid: {
-                                color: gridColor
-                            }
-                        },
-                        x: {
-                            title: { 
-                                display: true, 
-                                text: 'Bulan', 
-                                color: textColor
-                            },
-                            ticks: { color: textColor },
-                            grid: {
-                                color: gridColor
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        document.addEventListener('DOMContentLoaded', function() {
-            const defaultYear = document.getElementById('tahunSelect').value;
-            initChart(defaultYear);
-        });
-
-        document.getElementById('tahunSelect').addEventListener('change', function(e) {
-            initChart(e.target.value);
-        });
-    </script>
-    {% if messages %}
-        <script>
-            {% for message in messages %}
-                const isDarkModeEnabled = (localStorage.getItem('theme') === 'dark');
-                Swal.fire({
-                    toast: true,
-                    position: 'top-end',
-                    icon: "{% if 'success' in message.tags %}success{% elif 'error' in message.tags %}error{% else %}info{% endif %}",
-                    title: "{{ message|escapejs }}",
-                    showConfirmButton: false,
-                    timer: 3000,
-                    timerProgressBar: true,
-                    background: isDarkModeEnabled ? "#344C64" : "#fff",
-                    color: isDarkModeEnabled ? "#fff" : "#000",
-                    didOpen: (toast) => {
-                        toast.addEventListener('mouseenter', Swal.stopTimer);
-                        toast.addEventListener('mouseleave', Swal.resumeTimer);
-                    }
-                });
-            {% endfor %}
-        </script>
-    {% endif %}
+{% include "arsip_ui/partials/pratinjau.html" %}
 {% endblock %}

@@ -1,0 +1,130 @@
+{% extends "arsip_ui/layout.html" %}
+{% load arsipal humanize %}
+
+{% block title %}{% if object %}Ubah dokumen{% else %}Unggah dokumen{% endif %}{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{% url 'daftar_dokumen' %}">{% icon "arrow-left" "icon-sm" %}Kembali ke daftar dokumen</a>
+<div class="page-header">
+  <div>
+    {% if object %}
+      <span class="kicker">Dokumen #{{ object.pk }}</span>
+      <h1>Ubah dokumen</h1>
+      <p>Diunggah {{ object.tanggal_input|date:"j F Y, H.i" }} oleh {{ object.diunggah_oleh|nama_tampil }} · terakhir diperbarui {{ object.diperbarui_pada|naturaltime }}</p>
+    {% else %}
+      <span class="kicker">Surat baru</span>
+      <h1>Unggah dokumen</h1>
+      <p>Pilih file PDF — nomor, sifat, perihal, klasifikasi, dan tanggal akan dicoba diisi otomatis.</p>
+    {% endif %}
+  </div>
+</div>
+
+<form method="post" enctype="multipart/form-data" id="form-arsip" novalidate
+      data-ekstrak-url="{% url 'ekstrak_metadata' %}" data-max-mb="{{ MAX_UPLOAD_MB }}">
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+    <div class="alert alert-error" role="alert" style="margin-bottom:20px">{% icon "alert" %}<div>{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div></div>
+  {% endif %}
+
+  <div class="form-layout">
+    <section class="card" aria-labelledby="judul-file">
+      <div class="card-header"><div><h2 id="judul-file">File PDF</h2><p>Maksimal {{ MAX_UPLOAD_MB }} MB. PDF hasil scan tanpa teks tetap bisa disimpan.</p></div></div>
+      <div class="card-body">
+        <div class="field {% if form.file.errors %}has-error{% endif %}">
+          <label class="dropzone" data-dropzone>
+            <input type="file" name="file" id="id_file" accept="application/pdf,.pdf" {% if not object %}required{% endif %}
+                   aria-describedby="file-bantuan{% if form.file.errors %} file-galat{% endif %}">
+            <span class="dz-icon">{% icon "upload" "icon-lg" %}</span>
+            <strong>{% if object %}Ganti file PDF{% else %}Seret PDF ke sini{% endif %}</strong>
+            <span id="file-bantuan">atau klik untuk memilih dari komputer</span>
+          </label>
+          {% for e in form.file.errors %}<p class="error-text" id="file-galat">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+        </div>
+
+        <div class="file-pill" data-file-pill {% if not object %}hidden{% endif %}>
+          <span class="file-icon" aria-hidden="true">PDF</span>
+          <div class="body">
+            <div class="name truncate" data-file-name>{% if object %}{{ object.nama_file }}{% endif %}</div>
+            <div class="meta" data-file-meta>{% if object %}File saat ini{% endif %}</div>
+          </div>
+          {% if object %}<a class="btn btn-ghost btn-sm" href="{% url 'file_dokumen' object.pk %}?unduh=1" data-file-download>{% icon "download" "icon-sm" %}Unduh</a>{% endif %}
+        </div>
+
+        <iframe class="pdf-frame" title="Pratinjau PDF" data-pdf-frame
+                {% if object %}src="{% url 'file_dokumen' object.pk %}#view=FitH"{% else %}hidden{% endif %}></iframe>
+      </div>
+    </section>
+
+    <section class="card sticky" aria-labelledby="judul-metadata">
+      <div class="card-header"><div><h2 id="judul-metadata">Metadata surat</h2><p>Periksa kembali hasil isian otomatis sebelum menyimpan.</p></div></div>
+      <div class="card-body">
+        <div class="alert alert-info extract-status" data-extract-status role="status">
+          {% icon "sparkles" %}<div data-extract-text>Membaca PDF…</div>
+        </div>
+
+        <div class="field-row">
+          <div class="field {% if form.tanggal_surat.errors %}has-error{% endif %}">
+            <label class="label" for="id_tanggal_surat">Tanggal surat</label>
+            <input class="input" type="date" name="tanggal_surat" id="id_tanggal_surat" value="{{ form.tanggal_surat.value|date:'Y-m-d'|default:form.tanggal_surat.value|default:'' }}" data-autofill="tanggal_surat">
+            {% for e in form.tanggal_surat.errors %}<p class="error-text">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+          </div>
+          <div class="field {% if form.sifat.errors %}has-error{% endif %}">
+            <label class="label" for="id_sifat">Sifat</label>
+            <select class="select" name="sifat" id="id_sifat" data-autofill="sifat">
+              {% for value, label in form.fields.sifat.choices %}
+                <option value="{{ value }}" {% if form.sifat.value == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            {% for e in form.sifat.errors %}<p class="error-text">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field {% if form.nomor.errors %}has-error{% endif %}">
+            <label class="label" for="id_nomor">Nomor surat</label>
+            <input class="input mono" type="text" name="nomor" id="id_nomor" maxlength="200" value="{{ form.nomor.value|default:'' }}" placeholder="005/123/2026" autocomplete="off" data-autofill="nomor">
+            {% for e in form.nomor.errors %}<p class="error-text">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+          </div>
+          <div class="field {% if form.klasifikasi.errors %}has-error{% endif %}">
+            <label class="label" for="id_klasifikasi">Klasifikasi <span class="opt">(opsional)</span></label>
+            <input class="input" type="text" name="klasifikasi" id="id_klasifikasi" maxlength="200" value="{{ form.klasifikasi.value|default:'' }}" placeholder="005" autocomplete="off" data-autofill="klasifikasi">
+            {% for e in form.klasifikasi.errors %}<p class="error-text">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+          </div>
+        </div>
+
+        <div class="field {% if form.perihal.errors %}has-error{% endif %}">
+          <label class="label" for="id_perihal">Perihal</label>
+          <input class="input" type="text" name="perihal" id="id_perihal" maxlength="200" value="{{ form.perihal.value|default:'' }}" placeholder="Undangan Rapat Koordinasi" autocomplete="off" data-autofill="perihal">
+          {% for e in form.perihal.errors %}<p class="error-text">{% icon "alert" "icon-sm" %}{{ e }}</p>{% endfor %}
+          <p class="help">Kolom yang dikosongkan akan diisi dari teks PDF saat disimpan.</p>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" data-loading><span class="spinner" aria-hidden="true"></span>{% icon "check" "icon-sm" %}{% if object %}Simpan perubahan{% else %}Simpan dokumen{% endif %}</button>
+          {% if not object %}<button type="submit" name="simpan_lagi" value="1" class="btn btn-secondary">Simpan &amp; unggah lagi</button>{% endif %}
+          <span class="spacer"></span>
+          <a class="btn btn-ghost" href="{% url 'daftar_dokumen' %}">Batal</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</form>
+
+{% if object %}
+<section class="card" style="margin-top:20px">
+  <div class="card-body danger-zone">
+    <div>
+      <h2>Pindahkan ke sampah</h2>
+      <p>Dokumen disembunyikan dari daftar dan dapat dipulihkan kapan saja dari menu Sampah.</p>
+    </div>
+    <form method="post" action="{% url 'pindahkan_ke_sampah' object.pk %}"
+          data-confirm="“{{ object }}” akan dipindahkan ke sampah. Anda masih bisa memulihkannya nanti."
+          data-confirm-title="Pindahkan ke sampah?" data-confirm-ok="Pindahkan" data-confirm-variant="danger">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-danger-ghost btn-secondary">{% icon "trash" "icon-sm" %}Pindahkan ke sampah</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

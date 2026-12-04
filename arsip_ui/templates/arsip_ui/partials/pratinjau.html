@@ -1,0 +1,11 @@
+{% load arsipal %}
+<dialog class="modal modal-preview" id="pratinjau" aria-labelledby="pratinjau-judul">
+  <header>
+    <span class="file-icon" aria-hidden="true">PDF</span>
+    <h2 id="pratinjau-judul" class="truncate" data-pratinjau-judul>Pratinjau</h2>
+    <a class="btn btn-secondary btn-sm" href="#" data-pratinjau-unduh>{% icon "download" "icon-sm" %}<span>Unduh</span></a>
+    <a class="btn btn-ghost btn-icon btn-sm" href="#" target="_blank" rel="noopener" data-pratinjau-tab aria-label="Buka di tab baru" title="Buka di tab baru">{% icon "external" "icon-sm" %}</a>
+    <form method="dialog"><button class="btn btn-ghost btn-icon btn-sm" aria-label="Tutup pratinjau">{% icon "x" %}</button></form>
+  </header>
+  <iframe title="Pratinjau dokumen" data-pratinjau-frame></iframe>
+</dialog>

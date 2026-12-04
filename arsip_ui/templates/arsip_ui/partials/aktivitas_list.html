@@ -1,0 +1,27 @@
+{% load arsipal humanize %}
+{% if aktivitas %}
+<ol class="timeline">
+  {% for a in aktivitas %}
+    <li class="timeline-item">
+      <span class="aksi-dot aksi-{{ a.aksi }}" aria-hidden="true">
+        {% if a.aksi == "unggah" %}{% icon "upload" "icon-sm" %}{% elif a.aksi == "ubah" %}{% icon "edit" "icon-sm" %}{% elif a.aksi == "pulihkan" %}{% icon "restore" "icon-sm" %}{% else %}{% icon "trash" "icon-sm" %}{% endif %}
+      </span>
+      <div class="body">
+        <strong>{{ a.pengguna|nama_tampil }}</strong> {{ a.get_aksi_display }}
+        {% if a.arsip and not a.arsip.di_sampah %}
+          <a href="{% url 'ubah_dokumen' a.arsip_id %}">{{ a.keterangan }}</a>
+        {% else %}
+          <span>{{ a.keterangan }}</span>
+        {% endif %}
+        <div class="when"><time datetime="{{ a.waktu|date:'c' }}" title="{{ a.waktu|date:'j F Y, H.i' }}">{{ a.waktu|naturaltime }}</time></div>
+      </div>
+    </li>
+  {% endfor %}
+</ol>
+{% else %}
+<div class="empty" style="padding:24px 20px">
+  <div class="empty-icon">{% icon "activity" %}</div>
+  <h3>Belum ada aktivitas</h3>
+  <p>Setiap unggah, ubah, dan hapus akan tercatat di sini.</p>
+</div>
+{% endif %}

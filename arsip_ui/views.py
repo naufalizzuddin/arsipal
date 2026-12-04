@@ -1,242 +1,456 @@
-from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse, FileResponse, HttpResponseNotFound
-from django.core.files.storage import default_storage
+import csv
+import io
+import logging
 
-from django.template import loader
-from arsip_database.models import Arsip, LoginHistory
-
-from django.views import generic
-
+from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
-from django.contrib.auth.forms import AuthenticationForm
-from django.contrib.auth.mixins import LoginRequiredMixin
-
-from django.db.models import Count
-from django.db.models.functions import ExtractYear, ExtractMonth
-
-from django.urls import reverse_lazy
-from .forms import TambahDokumenForm
-
+from django.contrib.auth import views as auth_views
+from django.contrib.auth.decorators import login_not_required
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.db import connection
+from django.db.models import Count, Q
+from django.db.models.functions import ExtractMonth, ExtractYear
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
-from datetime import datetime, timedelta
+from django.views import generic
+from django.views.decorators.clickjacking import xframe_options_sameorigin
+from django.views.decorators.http import require_POST
+
+from arsip_database.models import Aktivitas, Arsip, LoginHistory, Sifat
+from arsip_database.pdf import adalah_pdf, baca_teks, ekstrak_metadata
+from arsip_database.signals import ip_klien
+
+from .forms import ArsipForm, FilterArsipForm, LoginForm
+
+logger = logging.getLogger(__name__)
+
+NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
 
-
-class IndexView(generic.RedirectView):
-    url = "dashboard"
-
-class DokumenView(LoginRequiredMixin, generic.ListView):
-    template_name = "arsip_ui/index.html"
-    context_object_name = "arsip_terbaru"
-
-    def get_queryset(self):
-        return Arsip.objects.order_by("-tanggal_input")
-
-class DashboardView(LoginRequiredMixin, generic.ListView):
-    template_name = "arsip_ui/dashboard.html"
-    context_object_name = "arsip_data"
-
-    print(timezone.now())
-    def get_queryset(self):
-        jumlah_dokumen = len(Arsip.objects.all())
-        jumlah_hari_ini = len(Arsip.objects.filter(tanggal_input__date=timezone.now().date()))
-        jumlah_biasa = len(Arsip.objects.filter(sifat__icontains="biasa"))
-        jumlah_segera = len(Arsip.objects.filter(sifat__icontains="segera"))
-        jumlah_penting = len(Arsip.objects.filter(sifat__icontains="penting"))
-        jumlah_rahasia = len(Arsip.objects.filter(sifat__icontains="rahasia"))
-        jumlah_amat_rahasia = len(Arsip.objects.filter(sifat__icontains="amat rahasia"))
-        jumlah_khusus = len(Arsip.objects.filter(sifat__icontains="khusus"))
-        arsip_per_bulan = (
-            Arsip.objects
-                .annotate(year=ExtractYear('tanggal_surat'), month=ExtractMonth('tanggal_surat'))
-                .values('year', 'month')
-                .annotate(count=Count('id'))
-                .order_by('year', 'month')
-        )   
-
-        arsip_dict = {}
-        for arsip in arsip_per_bulan:
-            year = arsip['year']
-            month = arsip['month']
-            count = arsip['count']
-            
-            if year not in arsip_dict:
-                arsip_dict[year] = [0] * 12
-            
-            arsip_dict[year][month - 1] = count
-            
-        arsip_by_year = arsip_dict.keys()
-
-        context = {
-        "jumlah_dokumen":jumlah_dokumen,
-        "jumlah_hari_ini": jumlah_hari_ini,
-        "jumlah_penting":jumlah_penting,
-        "jumlah_biasa":jumlah_biasa,
-        "jumlah_segera":jumlah_segera,
-        "jumlah_rahasia":jumlah_rahasia,
-        "jumlah_amat_rahasia":jumlah_amat_rahasia,
-        "jumlah_khusus":jumlah_khusus,
-        "tahun_arsip":arsip_by_year,
-        "arsip_dict":arsip_dict
-        }
-        return context
-
-class CariDokumenView(LoginRequiredMixin, generic.ListView):
-    template_name = "arsip_ui/index.html"
-    context_object_name = "arsip_terbaru"
-
-    def get_queryset(self):
-        if(self.request.GET["Kategori"][0] != ''):
-            if(self.request.GET["Kategori"] == 'Tanggal Input'):
-                tanggal_input = self.request.GET["nama_dicari"]
-                start_date = ""
-                end_date = ""
-                start_date = datetime.combine(timezone.datetime.strptime(tanggal_input, '%Y-%m-%d').date(), datetime.min.time())
-                if("date_until" in self.request.GET):
-                    tanggal_input_hingga = self.request.GET["date_until"]
-                    if(self.request.GET["date_until"] != ""):
-                        end_date = datetime.combine(timezone.datetime.strptime(tanggal_input_hingga, '%Y-%m-%d').date(), datetime.min.time())
-                    else:
-                        end_date = start_date + timedelta(days=1)
-                arsip_terbaru = Arsip.objects.filter(tanggal_input__gte=start_date ,tanggal_input__lt=end_date)
-
-            if(self.request.GET["Kategori"] == 'Tanggal Surat'):
-                tanggal_surat = self.request.GET["nama_dicari"]
-                start_date = ""
-                end_date = ""
-                start_date = datetime.combine(timezone.datetime.strptime(tanggal_surat, '%Y-%m-%d').date(), datetime.min.time())
-                if("date_until" in self.request.GET):
-                    tanggal_surat_hingga = self.request.GET["date_until"]
-                    if(self.request.GET["date_until"] != ""):
-                        end_date = datetime.combine(timezone.datetime.strptime(tanggal_surat_hingga, '%Y-%m-%d').date(), datetime.min.time())
-                    else:
-                        end_date = start_date + timedelta(days=1)
-                arsip_terbaru = Arsip.objects.filter(tanggal_surat__gte=start_date ,tanggal_surat__lt=end_date)
-
-
-            if(self.request.GET["Kategori"] == 'Nomor'):
-                nomor = self.request.GET["nama_dicari"]
-                arsip_terbaru = Arsip.objects.filter(nomor__icontains=nomor) 
-
-            if(self.request.GET["Kategori"] == 'Perihal'):
-                perihal = self.request.GET["nama_dicari"]
-                arsip_terbaru = Arsip.objects.filter(perihal__icontains=perihal)  
-
-            if(self.request.GET["Kategori"] == 'Sifat'):
-                sifat = self.request.GET["nama_dicari"]
-                arsip_terbaru = Arsip.objects.filter(sifat__icontains=sifat) 
-
-            if(self.request.GET["Kategori"] == 'Klasifikasi'):
-                klasifikasi = self.request.GET["nama_dicari"]
-                arsip_terbaru = Arsip.objects.filter(sifat__icontains=klasifikasi) 
-
-            return arsip_terbaru
-        
-class UbahDokumenView(LoginRequiredMixin, generic.FormView):
-    template_name = "arsip_ui/ubah_dokumen.html"
-    form_class = TambahDokumenForm
-    success_url = reverse_lazy("daftar_dokumen")
-
-    def get_initial(self):
-        pk = self.kwargs.get('pk')
-        doc = get_object_or_404(Arsip, id=pk)
-        data_dokumen = {
-            "tanggal_surat":doc.tanggal_surat,
-            "nomor":doc.nomor,
-            "sifat":doc.sifat,
-            "klasifikasi":doc.klasifikasi,
-            "perihal":doc.perihal,
-            "file":doc.file.name
-        }
-        return data_dokumen
-
-    def form_valid(self, form):
-        print(form.cleaned_data)
-        action = self.request.POST.get('action')
-        if(action == "save"):
-            doc = get_object_or_404(Arsip, id=self.kwargs.get('pk'))
-            form = TambahDokumenForm(self.request.POST, self.request.FILES, instance=doc) 
-            if form.is_valid():
-                form.save()
-        elif(action == "delete"):
-            doc = get_object_or_404(Arsip, id = self.kwargs.get('pk'))
-            doc.file.delete(save=False)
-            doc.delete()
-        return super().form_valid(form)
-
-    def form_invalid(self, form):
-        print("Input Form Error")
-        for field, errors in form.errors.items():
-            for error in errors:
-                print(f"{field}: {error}")
-        return super().form_invalid(form) 
-
-class TambahDokumenView(LoginRequiredMixin, generic.FormView):
-    template_name = "arsip_ui/tambah_dokumen.html"
-    form_class = TambahDokumenForm
-    success_url = reverse_lazy("daftar_dokumen")
-
-    def form_valid(self, form):
-        print(form.cleaned_data)
-        form.save()
-        return super().form_valid(form)
-
-    def form_invalid(self, form):
-        print("Input Form Error")
-        for field, errors in form.errors.items():
-            for error in errors:
-                print(f"{field}: {error}")
-        return super().form_invalid(form) 
-
-class LoginView(generic.FormView):
+# --------------------------------------------------------------------------- #
+# Autentikasi
+# --------------------------------------------------------------------------- #
+class LoginView(auth_views.LoginView):
     template_name = "arsip_ui/login.html"
-    form_class = AuthenticationForm
-    success_url = reverse_lazy("dashboard")
+    authentication_form = LoginForm
+    redirect_authenticated_user = True
 
-    def dispatch(self, request, *args, **kwargs):
-        if request.user.is_authenticated:
-            return redirect('dashboard')
-        return super().dispatch(request, *args, **kwargs)        
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        if settings.ARSIPAL_DEMO_MODE:
+            ctx["demo_username"] = settings.ARSIPAL_DEMO_USERNAME
+            ctx["demo_password"] = settings.ARSIPAL_DEMO_PASSWORD
+        return ctx
+
+    def _kunci_cache(self):
+        username = (self.request.POST.get("username") or "").strip().lower()
+        return f"login-gagal:{ip_klien(self.request)}:{username}"
+
+    def post(self, request, *args, **kwargs):
+        gagal = cache.get(self._kunci_cache(), 0)
+        if gagal >= settings.ARSIPAL_LOGIN_MAX_GAGAL:
+            form = self.get_form()
+            form.errors.clear()
+            menit = max(1, settings.ARSIPAL_LOGIN_KUNCI_DETIK // 60)
+            form.add_error(None, f"Terlalu banyak percobaan gagal. Coba lagi dalam {menit} menit.")
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
-        user = authenticate(self.request, username=form.cleaned_data["username"],  password=form.cleaned_data["password"])
-        if user is not None:
-            login(self.request, user)
-            messages.success(self.request, f'Login berhasil! \n Selamat datang, {user}.')
-            if(self.request.POST.get("remember_me")):
-                self.request.session.set_expiry(24 * 3600 * 30)
-            else:
-                self.request.session.set_expiry(0)
-            return super().form_valid(form)
-        else:
-            return self.form_invalid(form)
+        cache.delete(self._kunci_cache())
+        response = super().form_valid(form)
+        self.request.session.set_expiry(
+            60 * 60 * 24 * 30 if form.cleaned_data.get("remember_me") else 0
+        )
+        nama = self.request.user.get_short_name() or self.request.user.get_username()
+        messages.success(self.request, f"Selamat datang, {nama}.")
+        return response
 
     def form_invalid(self, form):
-        print("Input Form Error")
-        for field, errors in form.errors.items():
-            for error in errors:
-                print(f"{field}: {error}")
-        messages.error(self.request, "Login gagal! \n Periksa kembali username atau password Anda.")
-        return super().form_invalid(form)    
-    
-class LoginHistoryView(LoginRequiredMixin, generic.ListView):
-    template_name = "arsip_ui/login_history.html"
-    context_object_name = "logins"
+        kunci = self._kunci_cache()
+        cache.set(kunci, cache.get(kunci, 0) + 1, settings.ARSIPAL_LOGIN_KUNCI_DETIK)
+        return super().form_invalid(form)
+
+
+class LogoutView(auth_views.LogoutView):
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        messages.info(request, "Anda telah keluar.")
+        return response
+
+
+@login_not_required
+def healthz(request):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+    return JsonResponse({"status": "ok"})
+
+
+# --------------------------------------------------------------------------- #
+# Dashboard
+# --------------------------------------------------------------------------- #
+class DashboardView(generic.TemplateView):
+    template_name = "arsip_ui/dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        sekarang = timezone.localtime()
+        aktif = Arsip.objects.aktif()
+
+        ringkasan = Arsip.objects.aggregate(
+            total=Count("id", filter=Q(dihapus_pada__isnull=True)),
+            hari_ini=Count("id", filter=Q(dihapus_pada__isnull=True, tanggal_input__date=sekarang.date())),
+            bulan_ini=Count("id", filter=Q(
+                dihapus_pada__isnull=True,
+                tanggal_input__year=sekarang.year, tanggal_input__month=sekarang.month,
+            )),
+            sampah=Count("id", filter=Q(dihapus_pada__isnull=False)),
+        )
+
+        per_sifat = {
+            baris["sifat"]: baris["jumlah"]
+            for baris in aktif.values("sifat").annotate(jumlah=Count("id"))
+        }
+        sifat_list = []
+        for nilai, label in Sifat.choices:
+            jumlah = per_sifat.pop(nilai, 0)
+            if nilai == Sifat.TIDAK_ADA:
+                jumlah += per_sifat.pop("", 0)
+            if jumlah:
+                sifat_list.append({"nilai": nilai, "label": label, "jumlah": jumlah})
+        # Nilai lama di luar pilihan baku tetap dihitung.
+        lainnya = sum(per_sifat.values())
+        if lainnya:
+            sifat_list.append({"nilai": "", "label": "Lainnya", "jumlah": lainnya})
+        sifat_list.sort(key=lambda s: -s["jumlah"])
+        total = ringkasan["total"] or 1
+        for s in sifat_list:
+            s["persen"] = round(s["jumlah"] * 100 / total)
+
+        per_bulan = {}
+        for baris in (
+            aktif.annotate(tahun=ExtractYear("tanggal_surat"), bulan=ExtractMonth("tanggal_surat"))
+            .values("tahun", "bulan").annotate(jumlah=Count("id"))
+        ):
+            per_bulan.setdefault(str(baris["tahun"]), [0] * 12)[baris["bulan"] - 1] = baris["jumlah"]
+        tahun_list = sorted(per_bulan, reverse=True)
+        tahun_aktif = str(sekarang.year) if str(sekarang.year) in per_bulan else (tahun_list[0] if tahun_list else "")
+
+        ctx.update(
+            ringkasan=ringkasan,
+            sifat_list=sifat_list,
+            grafik={"bulan": NAMA_BULAN, "data": per_bulan, "tahun": tahun_aktif},
+            tahun_list=tahun_list,
+            tahun_aktif=tahun_aktif,
+            terbaru=aktif.select_related("diunggah_oleh").defer("isi_teks")[:5],
+            aktivitas=Aktivitas.objects.select_related("pengguna", "arsip").defer("arsip__isi_teks")[:6],
+            sapaan=_sapaan(sekarang.hour),
+        )
+        return ctx
+
+
+def _sapaan(jam):
+    if jam < 11:
+        return "Selamat pagi"
+    if jam < 15:
+        return "Selamat siang"
+    if jam < 18:
+        return "Selamat sore"
+    return "Selamat malam"
+
+
+# --------------------------------------------------------------------------- #
+# Daftar, pencarian & ekspor dokumen
+# --------------------------------------------------------------------------- #
+def filter_arsip(queryset, params):
+    """Terapkan filter pencarian. Mengembalikan (queryset, form, istilah_cari)."""
+    form = FilterArsipForm(params or None)
+    istilah = []
+    if not form.is_valid():
+        return queryset, form, istilah
+    data = form.cleaned_data
+    if q := data.get("q", "").strip():
+        istilah = q.split()[:8]
+        for kata in istilah:
+            queryset = queryset.filter(
+                Q(nomor__icontains=kata) | Q(perihal__icontains=kata)
+                | Q(klasifikasi__icontains=kata) | Q(sifat__icontains=kata)
+                | Q(isi_teks__icontains=kata)
+            )
+    if sifat := data.get("sifat"):
+        queryset = queryset.filter(sifat=sifat)
+    if dari := data.get("dari"):
+        queryset = queryset.filter(tanggal_surat__gte=dari)
+    if sampai := data.get("sampai"):
+        queryset = queryset.filter(tanggal_surat__lte=sampai)  # inklusif
+    urut = data.get("urut") or "-tanggal_input"
+    return queryset.order_by(urut, "-id"), form, istilah
+
+
+def _cuplikan(teks, istilah, lebar=70):
+    """Potongan isi dokumen di sekitar kata yang dicari."""
+    rendah = teks.lower()
+    for kata in istilah:
+        posisi = rendah.find(kata.lower())
+        if posisi >= 0:
+            awal, akhir = max(0, posisi - lebar), posisi + len(kata) + lebar
+            potongan = " ".join(teks[awal:akhir].split())
+            return ("…" if awal else "") + potongan + ("…" if akhir < len(teks) else "")
+    return ""
+
+
+class DokumenListView(generic.ListView):
+    template_name = "arsip_ui/dokumen/daftar.html"
+    context_object_name = "dokumen"
+    paginate_by = 15
 
     def get_queryset(self):
-        return LoginHistory.objects.order_by("-login_time")
-    
+        qs = Arsip.objects.aktif().select_related("diunggah_oleh").defer("isi_teks")
+        qs, self.filter_form, self.istilah = filter_arsip(qs, self.request.GET)
+        return qs
 
-def logout_view(request):
-    logout(request)
-    messages.info(request, "Anda telah logout.")
-    return redirect("login")
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        halaman = ctx["page_obj"].object_list
+        if self.istilah:
+            # Isi teks hanya diambil untuk dokumen di halaman ini.
+            teks = dict(Arsip.objects.filter(pk__in=[d.pk for d in halaman]).values_list("pk", "isi_teks"))
+            for d in halaman:
+                kolom = f"{d.nomor} {d.perihal} {d.klasifikasi}".lower()
+                if not all(k.lower() in kolom for k in self.istilah):
+                    d.cuplikan = _cuplikan(teks.get(d.pk, ""), self.istilah)
+        params = self.request.GET.copy()
+        params.pop("page", None)
+        ctx.update(
+            filter_form=self.filter_form,
+            istilah=self.istilah,
+            ada_filter=any(self.request.GET.get(k) for k in ("q", "sifat", "dari", "sampai")),
+            query_tanpa_halaman=params.urlencode(),
+            total_aktif=Arsip.objects.aktif().count(),
+        )
+        return ctx
 
-def download_dokumen(request, nama):
-    try:
-        response = FileResponse(default_storage.open(nama, "rb"))
+
+def _aman_untuk_spreadsheet(nilai):
+    """Cegah formula injection saat file dibuka di Excel/Sheets."""
+    nilai = "" if nilai is None else str(nilai)
+    return "'" + nilai if nilai[:1] in ("=", "+", "-", "@", "\t", "\r") else nilai
+
+
+def ekspor_dokumen(request):
+    qs, _, _ = filter_arsip(
+        Arsip.objects.aktif().select_related("diunggah_oleh").defer("isi_teks"), request.GET
+    )
+    header = ["No", "Tanggal Surat", "Nomor", "Klasifikasi", "Perihal", "Sifat",
+              "Tanggal Input", "Diunggah Oleh", "Nama File"]
+
+    def baris():
+        for i, a in enumerate(qs.iterator(), start=1):
+            yield [
+                i, a.tanggal_surat, a.nomor, a.klasifikasi, a.perihal, a.sifat,
+                timezone.localtime(a.tanggal_input).replace(tzinfo=None),
+                a.diunggah_oleh.get_username() if a.diunggah_oleh else "", a.nama_file,
+            ]
+
+    nama = f"arsipal-{timezone.localdate():%Y%m%d}"
+    if request.GET.get("format") == "xlsx":
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Arsip"
+        ws.append(header)
+        for b in baris():
+            ws.append([_aman_untuk_spreadsheet(v) if isinstance(v, str) else v for v in b])
+        for sel in ws[1]:
+            sel.font = Font(bold=True, color="FFFFFF")
+            sel.fill = PatternFill("solid", fgColor="1D4ED8")
+            sel.alignment = Alignment(vertical="center")
+        lebar = [5, 14, 24, 12, 48, 14, 18, 16, 32]
+        for i, w in enumerate(lebar, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+        for sel in ws["B"][1:]:
+            sel.number_format = "dd/mm/yyyy"
+        for sel in ws["G"][1:]:
+            sel.number_format = "dd/mm/yyyy hh:mm"
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        response = HttpResponse(
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{nama}.xlsx"'
         return response
-    except:
-        return HttpResponseNotFound("404 : dokumen tidak ditemukan")
 
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{nama}.csv"'
+    response.write("﻿")  # BOM agar Excel membaca UTF-8 dengan benar
+    writer = csv.writer(response)
+    writer.writerow(header)
+    for b in baris():
+        writer.writerow([_aman_untuk_spreadsheet(v) for v in b])
+    return response
+
+
+# --------------------------------------------------------------------------- #
+# Tambah, ubah, hapus
+# --------------------------------------------------------------------------- #
+class ArsipFormMixin:
+    model = Arsip
+    form_class = ArsipForm
+    template_name = "arsip_ui/dokumen/form.html"
+    success_url = reverse_lazy("daftar_dokumen")
+
+    def form_invalid(self, form):
+        messages.error(self.request, "Dokumen belum tersimpan. Periksa kembali isian yang ditandai.")
+        return super().form_invalid(form)
+
+
+class TambahDokumenView(ArsipFormMixin, generic.CreateView):
+    def form_valid(self, form):
+        form.instance.diunggah_oleh = self.request.user
+        response = super().form_valid(form)
+        Aktivitas.catat(self.request.user, Aktivitas.Aksi.UNGGAH, self.object)
+        messages.success(self.request, f"Dokumen “{self.object}” berhasil ditambahkan.")
+        if "simpan_lagi" in self.request.POST:
+            return redirect("tambah_dokumen")
+        return response
+
+
+class UbahDokumenView(ArsipFormMixin, generic.UpdateView):
+    def get_queryset(self):
+        return Arsip.objects.aktif()
+
+    def form_valid(self, form):
+        file_lama = None
+        if "file" in form.changed_data:
+            file_lama = Arsip.objects.get(pk=self.object.pk).file
+        response = super().form_valid(form)
+        if file_lama and file_lama.name != self.object.file.name:
+            file_lama.storage.delete(file_lama.name)
+        Aktivitas.catat(self.request.user, Aktivitas.Aksi.UBAH, self.object)
+        messages.success(self.request, f"Perubahan pada “{self.object}” berhasil disimpan.")
+        return response
+
+
+@require_POST
+def ekstrak_metadata_view(request):
+    """Baca metadata dari PDF yang dipilih, sebelum formulir disimpan."""
+    berkas = request.FILES.get("file")
+    if not berkas:
+        return JsonResponse({"ok": False, "pesan": "Tidak ada file."}, status=400)
+    if berkas.size > settings.ARSIPAL_MAX_UPLOAD_MB * 1024 * 1024 or not adalah_pdf(berkas):
+        return JsonResponse({"ok": False, "pesan": "File bukan PDF yang valid."}, status=400)
+    teks = baca_teks(berkas, maks_halaman=2)
+    meta = ekstrak_metadata(teks)
+    return JsonResponse({"ok": True, "ada_teks": bool(teks.strip()), "metadata": meta.as_dict()})
+
+
+@xframe_options_sameorigin
+def file_dokumen(request, pk):
+    arsip = get_object_or_404(Arsip, pk=pk)
+    try:
+        berkas = arsip.file.open("rb")
+    except FileNotFoundError:
+        raise Http404("File dokumen tidak ditemukan.") from None
+    return FileResponse(
+        berkas,
+        as_attachment=request.GET.get("unduh") == "1",
+        filename=arsip.nama_file,
+        content_type="application/pdf",
+    )
+
+
+@require_POST
+def pindahkan_ke_sampah(request, pk):
+    arsip = get_object_or_404(Arsip.objects.aktif(), pk=pk)
+    arsip.pindahkan_ke_sampah()
+    Aktivitas.catat(request.user, Aktivitas.Aksi.SAMPAH, arsip)
+    messages.success(request, f"“{arsip}” dipindahkan ke sampah. Anda masih bisa memulihkannya.")
+    return redirect("daftar_dokumen")
+
+
+class SampahView(generic.ListView):
+    template_name = "arsip_ui/sampah.html"
+    context_object_name = "dokumen"
+    paginate_by = 20
+
+    def get_queryset(self):
+        return Arsip.objects.terhapus().defer("isi_teks").order_by("-dihapus_pada")
+
+
+@require_POST
+def pulihkan_dokumen(request, pk):
+    arsip = get_object_or_404(Arsip.objects.terhapus(), pk=pk)
+    arsip.pulihkan()
+    Aktivitas.catat(request.user, Aktivitas.Aksi.PULIHKAN, arsip)
+    messages.success(request, f"“{arsip}” berhasil dipulihkan.")
+    return redirect("sampah")
+
+
+@require_POST
+def hapus_permanen(request, pk):
+    if not request.user.is_staff:
+        raise PermissionDenied("Hanya admin yang dapat menghapus permanen.")
+    arsip = get_object_or_404(Arsip.objects.terhapus(), pk=pk)
+    Aktivitas.catat(request.user, Aktivitas.Aksi.HAPUS, arsip)
+    nama = str(arsip)
+    arsip.hapus_permanen()
+    messages.success(request, f"“{nama}” dihapus permanen.")
+    return redirect("sampah")
+
+
+# --------------------------------------------------------------------------- #
+# Audit
+# --------------------------------------------------------------------------- #
+class AktivitasView(generic.ListView):
+    template_name = "arsip_ui/aktivitas.html"
+    context_object_name = "aktivitas"
+    paginate_by = 25
+
+    def get_queryset(self):
+        return Aktivitas.objects.select_related("pengguna", "arsip")
+
+
+class RiwayatMasukView(generic.ListView):
+    template_name = "arsip_ui/riwayat_masuk.html"
+    context_object_name = "riwayat"
+    paginate_by = 25
+
+    def get_queryset(self):
+        qs = LoginHistory.objects.select_related("user")
+        return qs if self.request.user.is_staff else qs.filter(user=self.request.user)
+
+
+# --------------------------------------------------------------------------- #
+# Halaman galat
+# --------------------------------------------------------------------------- #
+def _galat(request, status, judul, pesan):
+    return render(request, "arsip_ui/galat.html",
+                  {"status": status, "judul": judul, "pesan": pesan}, status=status)
+
+
+@login_not_required
+def galat_403(request, exception=None):
+    return _galat(request, 403, "Akses ditolak", "Anda tidak memiliki izin untuk tindakan ini.")
+
+
+@login_not_required
+def galat_404(request, exception=None):
+    return _galat(request, 404, "Halaman tidak ditemukan", "Alamat yang Anda buka tidak ada atau sudah dipindahkan.")
+
+
+@login_not_required
+def galat_500(request):
+    return _galat(request, 500, "Terjadi kesalahan", "Ada masalah di server. Silakan coba beberapa saat lagi.")
+
+
+def beranda(request):
+    return redirect(reverse("dashboard"))
