@@ -24,7 +24,6 @@ surat bisa dicari dari kata apa pun yang ada di dalamnya, bukan hanya dari nomor
 - [Perintah yang sering dipakai](#perintah-yang-sering-dipakai)
 - [Struktur folder](#struktur-folder)
 - [Pengujian](#pengujian)
-- [Catatan teknis](#catatan-teknis)
 
 ## Tampilan
 
@@ -46,10 +45,35 @@ kata tersebut ditandai. Contoh di bawah mencari kata "koordinasi".
 
 ![Pencarian dokumen](docs/screenshots/03-dokumen.png)
 
+**Unggah dokumen.** Pilih atau seret file PDF ke kotak di kiri.
+
+![Unggah dokumen sebelum memilih PDF](docs/screenshots/07-unggah-kosong.png)
+
+Begitu PDF dipilih, isinya tampil di kiri dan kolom metadata di kanan terisi otomatis
+dari kepala surat. Kolom yang terisi otomatis diberi warna agar petugas tahu bagian mana
+yang perlu diperiksa.
+
+![Unggah dokumen setelah metadata terbaca](docs/screenshots/08-unggah-terisi.png)
+
+**Ubah dokumen.** Metadata bisa diperbaiki dan file PDF bisa diganti tanpa membuat arsip
+baru. Tombol *Pindahkan ke sampah* ada di bagian bawah halaman ini.
+
+![Ubah dokumen](docs/screenshots/09-ubah-dokumen.png)
+
+**Sampah.** Dokumen yang dihapus masuk ke sini lebih dulu dan masih bisa dipulihkan.
+Tombol hapus permanen hanya muncul untuk admin.
+
+![Sampah](docs/screenshots/10-sampah.png)
+
 **Log aktivitas.** Setiap unggah, ubah, pindah ke sampah, pulihkan, dan hapus permanen
 dicatat beserta pelakunya. Catatan tetap ada walaupun dokumennya sudah dihapus.
 
 ![Log aktivitas](docs/screenshots/06-aktivitas.png)
+
+**Riwayat masuk.** Waktu login, alamat IP, dan perangkat. Petugas hanya melihat
+riwayatnya sendiri, sedangkan admin bisa melihat semua akun.
+
+![Riwayat masuk](docs/screenshots/11-riwayat-masuk.png)
 
 **Mode gelap dan tampilan ponsel.** Tema mengikuti pengaturan perangkat dan bisa diganti
 lewat tombol *Tema*. Di layar kecil, tabel berubah menjadi kartu agar tetap terbaca.
@@ -244,15 +268,6 @@ Salin `.env.example` menjadi `.env`, lalu ubah yang perlu.
 | `ARSIPAL_DEMO_MODE` | tampilkan akun demo di halaman masuk | `false` |
 | `ARSIPAL_DEMO_USERNAME`, `ARSIPAL_DEMO_PASSWORD` | akun demo | `demo`, kosong |
 
-### Memperbarui dari versi lama
-
-Data lama tidak hilang; migrasi hanya menambah kolom baru. Setelah memperbarui, jalankan
-perintah berikut sekali supaya dokumen lama ikut bisa dicari dari isinya:
-
-```bash
-docker compose exec web python manage.py ekstrak_teks
-```
-
 ## Perintah yang sering dipakai
 
 | Keperluan | Perintah |
@@ -263,7 +278,7 @@ docker compose exec web python manage.py ekstrak_teks
 | Melihat log | `docker compose logs --tail=100 web` |
 | Membuat akun admin | `docker compose exec web python manage.py createsuperuser` |
 | Mengisi data contoh | `docker compose exec web python manage.py seed_demo --password <sandi>` |
-| Membaca ulang teks PDF lama | `docker compose exec web python manage.py ekstrak_teks` |
+| Membaca ulang teks semua PDF | `docker compose exec web python manage.py ekstrak_teks` |
 | Menjalankan test | `docker compose exec web python manage.py test` |
 
 ## Struktur folder
@@ -298,33 +313,3 @@ python manage.py test
 
 Setiap push ke GitHub menjalankan pemeriksaan kode (ruff), test, dan uji build Docker
 lewat GitHub Actions.
-
-## Catatan teknis
-
-Beberapa keputusan yang diambil dan alasannya:
-
-- **Tanpa framework frontend.** Versi sebelumnya memuat Tailwind (yang menyusun CSS di
-  browser), SweetAlert2, dan Chart.js, sekitar 670 KB JavaScript per halaman. Sekarang
-  diganti satu file CSS (sekitar 10 KB setelah dikompres) dan satu file JS (sekitar 5 KB).
-  Dialog konfirmasi memakai elemen `<dialog>` bawaan browser, dan grafik dibuat dari
-  elemen HTML biasa.
-- **Foto latar login** dikecilkan dari 1,1 MB menjadi 159 KB.
-- **Dashboard** sebelumnya menghitung jumlah dengan memuat semua baris ke memori. Sekarang
-  memakai query agregat, dan jumlah query-nya tetap 6 berapa pun banyak dokumennya.
-  Hitungan "hari ini"/"bulan ini" dan grafik bulanan tidak memakai lookup `__date`, `__month`, atau `ExtractYear`
-  yang di SQLite menjalankan fungsi Python di setiap baris. Ditambah index gabungan
-  `(dihapus_pada, tanggal_input)`, dashboard dengan 20.000 dokumen turun dari sekitar
-  850 ms menjadi sekitar 160 ms (diukur di laptop pengembang).
-- **Keamanan.** Login dikunci 15 menit setelah 5 kali gagal, logout hanya lewat POST, file
-  dicek isinya (bukan hanya ekstensinya), file PDF hanya bisa dibuka oleh pengguna yang
-  login, dan hasil ekspor dilindungi dari formula berbahaya di Excel.
-- **Hapus aman.** Menghapus dokumen memindahkannya ke Sampah lebih dulu. Hapus permanen
-  hanya bisa dilakukan admin dan ikut menghapus file PDF-nya.
-- **Huruf** Roboto dan Roboto Mono disajikan dari server sendiri (woff2 variabel, subset
-  latin, sekitar 76 KB). Tidak ada permintaan ke Google Fonts, sehingga tampilan tetap
-  utuh di intranet tanpa internet dan alamat IP pegawai tidak terkirim ke pihak ketiga.
-- **Kunci rahasia.** Jika `DJANGO_SECRET_KEY` kosong, kunci acak dibuat sekali dan
-  disimpan di volume data. Nilai contoh dari repositori ditolak saat `DJANGO_DEBUG=false`.
-
-Yang belum dikerjakan dan bisa jadi pengembangan berikutnya: OCR untuk PDF hasil scan,
-pencarian teks penuh berperingkat (SQLite FTS5), dan fitur disposisi surat.
