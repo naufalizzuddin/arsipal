@@ -45,14 +45,23 @@ def nama_tampil(user):
 
 @register.filter(needs_autoescape=True)
 def sorot(teks, istilah, autoescape=True):
-    """Tandai kata pencarian dengan <mark>, aman dari XSS."""
-    teks = conditional_escape(teks or "") if autoescape else (teks or "")
-    if not istilah:
-        return mark_safe(teks)
-    pola = "|".join(re.escape(str(conditional_escape(k))) for k in istilah if k)
+    """Tandai kata pencarian dengan <mark>, aman dari XSS.
+
+    Pencocokan dilakukan pada teks asli, baru kemudian tiap potongan di-escape.
+    Kalau urutannya dibalik, kata seperti "27" atau "amp" bisa cocok di dalam
+    entitas HTML (``&#x27;``, ``&amp;``) dan merusak tampilan.
+    """
+    escape = conditional_escape if autoescape else str
+    teks = teks or ""
+    pola = "|".join(re.escape(str(k)) for k in (istilah or []) if k)
     if not pola:
-        return mark_safe(teks)
-    return mark_safe(re.sub(f"({pola})", r"<mark>\1</mark>", str(teks), flags=re.IGNORECASE))
+        return mark_safe(escape(teks))
+    hasil = []
+    for i, potongan in enumerate(re.split(f"({pola})", str(teks), flags=re.IGNORECASE)):
+        # re.split dengan grup: indeks ganjil adalah bagian yang cocok.
+        aman = str(escape(potongan))
+        hasil.append(f"<mark>{aman}</mark>" if i % 2 else aman)
+    return mark_safe("".join(hasil))
 
 
 @register.filter

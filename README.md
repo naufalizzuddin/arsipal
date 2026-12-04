@@ -103,7 +103,7 @@ tetap bisa diisi manual dan aplikasi akan memberi tahu bahwa teks tidak ditemuka
 | Ekspor Excel | openpyxl |
 | Server produksi | Gunicorn + WhiteNoise untuk file statis |
 | Tampilan | HTML template Django, satu file CSS dan satu file JavaScript buatan sendiri, tanpa framework frontend |
-| Huruf | Roboto dan Roboto Mono (Google Fonts) |
+| Huruf | Roboto dan Roboto Mono, disajikan sendiri (lisensi SIL OFL) |
 | Deploy | Docker Compose |
 
 ### Data yang disimpan untuk setiap surat
@@ -235,7 +235,7 @@ Salin `.env.example` menjadi `.env`, lalu ubah yang perlu.
 | Variabel | Fungsi | Bawaan |
 | --- | --- | --- |
 | `WEB_PORT` | port di komputer | `8001` |
-| `DJANGO_SECRET_KEY` | kunci rahasia Django, wajib diganti untuk pemakaian nyata | contoh |
+| `DJANGO_SECRET_KEY` | kunci rahasia Django; jika kosong, dibuat acak sekali dan disimpan di volume data. Nilai contoh ditolak saat `DJANGO_DEBUG=false` | kosong (otomatis) |
 | `DJANGO_ALLOWED_HOSTS` | nama host yang boleh mengakses | `localhost,127.0.0.1,web` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | isi jika diakses lewat domain HTTPS | kosong |
 | `DJANGO_SECURE_COOKIES` | `true` jika memakai HTTPS | `false` |
@@ -288,7 +288,7 @@ docs/screenshots/          gambar untuk README
 
 ## Pengujian
 
-Ada 37 test otomatis. Yang diuji antara lain: pembacaan metadata dari PDF, pencarian
+Ada 43 test otomatis. Yang diuji antara lain: pembacaan metadata dari PDF, pencarian
 (termasuk input yang rusak dan percobaan XSS), rentang tanggal, ekspor Excel/CSV, unggah
 dan ganti file, alur sampah, hak akses admin, penguncian login, dan jumlah query dashboard.
 
@@ -311,13 +311,20 @@ Beberapa keputusan yang diambil dan alasannya:
 - **Foto latar login** dikecilkan dari 1,1 MB menjadi 159 KB.
 - **Dashboard** sebelumnya menghitung jumlah dengan memuat semua baris ke memori. Sekarang
   memakai query agregat, dan jumlah query-nya tetap 6 berapa pun banyak dokumennya.
+  Hitungan "hari ini"/"bulan ini" dan grafik bulanan tidak memakai lookup `__date`, `__month`, atau `ExtractYear`
+  yang di SQLite menjalankan fungsi Python di setiap baris. Ditambah index gabungan
+  `(dihapus_pada, tanggal_input)`, dashboard dengan 20.000 dokumen turun dari sekitar
+  850 ms menjadi sekitar 160 ms (diukur di laptop pengembang).
 - **Keamanan.** Login dikunci 15 menit setelah 5 kali gagal, logout hanya lewat POST, file
   dicek isinya (bukan hanya ekstensinya), file PDF hanya bisa dibuka oleh pengguna yang
   login, dan hasil ekspor dilindungi dari formula berbahaya di Excel.
 - **Hapus aman.** Menghapus dokumen memindahkannya ke Sampah lebih dulu. Hapus permanen
   hanya bisa dilakukan admin dan ikut menghapus file PDF-nya.
-- **Huruf** dimuat dari Google Fonts. Jika komputer tidak terhubung internet, tampilan
-  memakai huruf bawaan sistem tanpa merusak tata letak.
+- **Huruf** Roboto dan Roboto Mono disajikan dari server sendiri (woff2 variabel, subset
+  latin, sekitar 76 KB). Tidak ada permintaan ke Google Fonts, sehingga tampilan tetap
+  utuh di intranet tanpa internet dan alamat IP pegawai tidak terkirim ke pihak ketiga.
+- **Kunci rahasia.** Jika `DJANGO_SECRET_KEY` kosong, kunci acak dibuat sekali dan
+  disimpan di volume data. Nilai contoh dari repositori ditolak saat `DJANGO_DEBUG=false`.
 
 Yang belum dikerjakan dan bisa jadi pengembangan berikutnya: OCR untuk PDF hasil scan,
 pencarian teks penuh berperingkat (SQLite FTS5), dan fitur disposisi surat.

@@ -62,6 +62,8 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+# Kunci rahasia yang dibuat otomatis (arsip/kunci.py)
+secret_key
 /dokumen/
 
 # Flask stuff:

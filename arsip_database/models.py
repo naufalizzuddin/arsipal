@@ -53,6 +53,12 @@ class Arsip(models.Model):
         verbose_name = "arsip"
         verbose_name_plural = "arsip"
         ordering = ["-tanggal_input"]
+        indexes = [
+            # Hampir semua query memfilter dokumen aktif (dihapus_pada IS NULL) lalu
+            # mengurutkan/menyaring berdasarkan tanggal_input. Tanpa index gabungan,
+            # SQLite memakai index dihapus_pada lalu mengurutkan seluruh baris.
+            models.Index(fields=["dihapus_pada", "tanggal_input"], name="arsip_aktif_input_idx"),
+        ]
 
     def __str__(self):
         return self.nomor or self.perihal or self.nama_file

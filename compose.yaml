@@ -5,7 +5,7 @@ services:
     build:
       context: .
     environment:
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-arsipal-local-development-only}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,web}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}

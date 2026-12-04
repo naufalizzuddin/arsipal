@@ -9,6 +9,8 @@ from pathlib import Path
 
 from django.contrib.messages import constants as messages
 
+from arsip.kunci import muat_secret_key
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -22,8 +24,14 @@ def env_list(nama, bawaan=""):
 
 TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "arsipal-local-development-only")
 DEBUG = env_bool("DJANGO_DEBUG", True)
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "db.sqlite3")))
+# Tanpa DJANGO_SECRET_KEY, produksi memakai kunci acak yang disimpan di samping database.
+SECRET_KEY = muat_secret_key(
+    os.getenv("DJANGO_SECRET_KEY"),
+    debug=DEBUG or TESTING,
+    file_kunci=os.getenv("DJANGO_SECRET_KEY_FILE", str(DATABASE_PATH.parent / "secret_key")),
+)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,web")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
@@ -76,7 +84,7 @@ WSGI_APPLICATION = "arsip.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "db.sqlite3"))),
+        "NAME": DATABASE_PATH,
         "OPTIONS": {
             "timeout": 20,
             # WAL membuat pembacaan tidak terblokir saat ada penulisan.

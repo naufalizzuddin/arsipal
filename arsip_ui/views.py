@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.contrib import messages
@@ -9,8 +10,8 @@ from django.contrib.auth.decorators import login_not_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.db.models import Count, Q
-from django.db.models.functions import ExtractMonth, ExtractYear
+from django.db.models import CharField, Count, Q
+from django.db.models.functions import Cast, Substr
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
@@ -100,12 +101,19 @@ class DashboardView(generic.TemplateView):
         sekarang = timezone.localtime()
         aktif = Arsip.objects.aktif()
 
+        # Rentang waktu, bukan lookup __date/__month: di SQLite lookup itu memanggil
+        # fungsi Python di setiap baris dan tidak bisa memakai index.
+        awal_hari = sekarang.replace(hour=0, minute=0, second=0, microsecond=0)
+        awal_bulan = awal_hari.replace(day=1)
         ringkasan = Arsip.objects.aggregate(
             total=Count("id", filter=Q(dihapus_pada__isnull=True)),
-            hari_ini=Count("id", filter=Q(dihapus_pada__isnull=True, tanggal_input__date=sekarang.date())),
+            hari_ini=Count("id", filter=Q(
+                dihapus_pada__isnull=True,
+                tanggal_input__gte=awal_hari, tanggal_input__lt=_tambah_hari(awal_hari, 1),
+            )),
             bulan_ini=Count("id", filter=Q(
                 dihapus_pada__isnull=True,
-                tanggal_input__year=sekarang.year, tanggal_input__month=sekarang.month,
+                tanggal_input__gte=awal_bulan, tanggal_input__lt=_awal_bulan_berikut(awal_bulan),
             )),
             sampah=Count("id", filter=Q(dihapus_pada__isnull=False)),
         )
@@ -131,11 +139,14 @@ class DashboardView(generic.TemplateView):
             s["persen"] = round(s["jumlah"] * 100 / total)
 
         per_bulan = {}
+        # Kelompokkan per "YYYY-MM" dari teks tanggal. ExtractYear/ExtractMonth di SQLite
+        # memanggil fungsi Python untuk setiap baris, jauh lebih lambat untuk arsip besar.
         for baris in (
-            aktif.annotate(tahun=ExtractYear("tanggal_surat"), bulan=ExtractMonth("tanggal_surat"))
-            .values("tahun", "bulan").annotate(jumlah=Count("id"))
+            aktif.annotate(tahun_bulan=Substr(Cast("tanggal_surat", CharField()), 1, 7))
+            .values("tahun_bulan").annotate(jumlah=Count("id"))
         ):
-            per_bulan.setdefault(str(baris["tahun"]), [0] * 12)[baris["bulan"] - 1] = baris["jumlah"]
+            tahun, bulan = baris["tahun_bulan"].split("-")
+            per_bulan.setdefault(str(int(tahun)), [0] * 12)[int(bulan) - 1] = baris["jumlah"]
         tahun_list = sorted(per_bulan, reverse=True)
         tahun_aktif = str(sekarang.year) if str(sekarang.year) in per_bulan else (tahun_list[0] if tahun_list else "")
 
@@ -150,6 +161,17 @@ class DashboardView(generic.TemplateView):
             sapaan=_sapaan(sekarang.hour),
         )
         return ctx
+
+
+def _tambah_hari(awal, hari):
+    """Tengah malam lokal `hari` hari setelah `awal`, aman dari pergantian zona waktu."""
+    tanggal = awal.date() + timedelta(days=hari)
+    return timezone.make_aware(datetime.combine(tanggal, time.min), awal.tzinfo)
+
+
+def _awal_bulan_berikut(awal_bulan):
+    tahun, bulan = divmod(awal_bulan.month, 12)
+    return timezone.make_aware(datetime(awal_bulan.year + tahun, bulan + 1, 1), awal_bulan.tzinfo)
 
 
 def _sapaan(jam):

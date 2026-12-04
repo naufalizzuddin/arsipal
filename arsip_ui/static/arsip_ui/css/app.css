@@ -4,6 +4,25 @@
    surat, buku agenda, map bertab, dan label berwarna untuk sifat surat.
    ========================================================================== */
 
+/* ---------- Huruf (disajikan sendiri, subset latin, variabel) ----------
+   Sumber: @fontsource-variable/roboto & roboto-mono 5.3.0, lisensi SIL OFL 1.1
+   (lihat fonts/LICENSE-*.txt). Tidak bergantung pada Google Fonts, jadi tetap
+   tampil di intranet tanpa internet dan tidak mengirim IP pengguna ke pihak ketiga. */
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/roboto-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("../fonts/roboto-mono-latin-wght-normal.woff2") format("woff2");
+}
+
 /* ---------- Token ---------- */
 :root {
   color-scheme: light;

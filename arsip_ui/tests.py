@@ -1,18 +1,23 @@
 import csv
 import io
 import tempfile
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from openpyxl import load_workbook
 
+from arsip.kunci import KUNCI_DEVELOPMENT, muat_secret_key
 from arsip_database.demo import buat_pdf_surat
 from arsip_database.models import Aktivitas, Arsip, LoginHistory
+from arsip_ui.templatetags.arsipal import sorot
 
 
 def pdf_surat(**kwargs):
@@ -93,6 +98,28 @@ class DashboardTests(BaseTestCase):
         self.assertEqual(per_sifat, {"Rahasia": 1, "Amat Rahasia": 1})
         self.assertEqual(response.context["grafik"]["data"]["2026"][0], 2)
 
+    def test_hitungan_hari_dan_bulan_ini_sesuai_batas_waktu_lokal(self):
+        sekarang = timezone.localtime()
+        awal_hari = sekarang.replace(hour=0, minute=0, second=0, microsecond=0)
+        awal_bulan = awal_hari.replace(day=1)
+        waktu = {
+            "hari_ini": awal_hari,
+            "kemarin_malam": awal_hari - timedelta(seconds=1),
+            "bulan_lalu": awal_bulan - timedelta(seconds=1),
+        }
+        for nama, saat in waktu.items():
+            a = self.arsip(perihal=nama)
+            Arsip.objects.filter(pk=a.pk).update(tanggal_input=saat)
+        terhapus = self.arsip(perihal="di sampah")
+        terhapus.pindahkan_ke_sampah()
+        Arsip.objects.filter(pk=terhapus.pk).update(tanggal_input=awal_hari)
+
+        self.client.force_login(self.user)
+        ringkasan = self.client.get("/dashboard/").context["ringkasan"]
+        self.assertEqual(ringkasan["hari_ini"], 1)
+        # "Kemarin malam" masih bulan ini, kecuali hari ini tanggal 1.
+        self.assertEqual(ringkasan["bulan_ini"], 1 if sekarang.day == 1 else 2)
+
     def test_jumlah_query_tetap(self):
         for _ in range(5):
             self.arsip()
@@ -131,6 +158,13 @@ class PencarianTests(BaseTestCase):
         response = self.client.get("/dokumen/", {"q": "rapat"})
         self.assertNotContains(response, "<script>alert(1)</script>")
         self.assertContains(response, "&lt;script&gt;")
+
+    def test_sorotan_tidak_merusak_entitas_html(self):
+        # Sebelumnya teks di-escape dulu, sehingga "27" cocok di dalam "&#x27;".
+        self.assertEqual(sorot("Rapat Jum'at", ["27"]), "Rapat Jum&#x27;at")
+        self.assertEqual(sorot("PT A & B", ["amp"]), "PT A &amp; B")
+        self.assertEqual(sorot("Nomor 27 & 28", ["27"]), "Nomor <mark>27</mark> &amp; 28")
+        self.assertEqual(sorot("<b>Rapat</b>", ["rapat"]), "&lt;b&gt;<mark>Rapat</mark>&lt;/b&gt;")
 
     def test_rentang_tanggal_inklusif(self):
         self.assertEqual(self.hasil(dari="2026-01-01", sampai="2026-01-31"), {self.a.pk, self.b.pk})
@@ -302,3 +336,29 @@ class AuditTests(BaseTestCase):
                     "/sampah/", "/aktivitas/", "/riwayat-masuk/"]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
         self.assertEqual(self.client.get(reverse("default")).status_code, 302)
+
+
+class KunciRahasiaTests(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file_kunci = Path(folder.name) / "data" / "secret_key"
+
+    def test_nilai_env_dipakai(self):
+        self.assertEqual(muat_secret_key("kunci-acak-sendiri", debug=False, file_kunci=self.file_kunci),
+                         "kunci-acak-sendiri")
+
+    def test_nilai_contoh_ditolak_di_produksi(self):
+        for contoh in (KUNCI_DEVELOPMENT, "replace-with-a-long-random-secret"):
+            with self.assertRaises(ImproperlyConfigured):
+                muat_secret_key(contoh, debug=False, file_kunci=self.file_kunci)
+
+    def test_development_memakai_kunci_tetap(self):
+        self.assertEqual(muat_secret_key("", debug=True, file_kunci=self.file_kunci), KUNCI_DEVELOPMENT)
+        self.assertFalse(self.file_kunci.exists())
+
+    def test_produksi_tanpa_kunci_membuat_lalu_memakai_ulang_file(self):
+        pertama = muat_secret_key(None, debug=False, file_kunci=self.file_kunci)
+        self.assertGreaterEqual(len(pertama), 50)
+        self.assertEqual(self.file_kunci.read_text(encoding="utf-8"), pertama)
+        self.assertEqual(muat_secret_key("  ", debug=False, file_kunci=self.file_kunci), pertama)
